@@ -1,0 +1,103 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+  Components reference semantic tokens only (bg-surface, text-fg-muted, border-border) and
+  never a raw palette step, so retheming the whole app happens in this file alone.
+*/
+@theme {
+  --color-bg: #fafafa;
+  --color-surface: #ffffff;
+  --color-surface-2: #f4f4f5;
+  --color-surface-3: #e4e4e7;
+  --color-border: #e4e4e7;
+  --color-border-strong: #d4d4d8;
+
+  --color-fg: #18181b;
+  --color-fg-muted: #71717a;
+  --color-fg-subtle: #a1a1aa;
+
+  --color-primary: #4f46e5;
+  --color-primary-hover: #4338ca;
+  --color-primary-fg: #ffffff;
+  --color-primary-soft: #eef2ff;
+  --color-primary-soft-fg: #4338ca;
+
+  --color-success: #16a34a;
+  --color-success-soft: #f0fdf4;
+  --color-success-soft-fg: #15803d;
+
+  --color-warning: #d97706;
+  --color-warning-soft: #fffbeb;
+  --color-warning-soft-fg: #b45309;
+
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-danger-fg: #ffffff;
+  --color-danger-soft: #fef2f2;
+  --color-danger-soft-fg: #b91c1c;
+
+  --color-info: #0284c7;
+  --color-info-soft: #f0f9ff;
+  --color-info-soft-fg: #0369a1;
+
+  --radius-card: 0.75rem;
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+
+  /*
+    Role palette. Roles are org-editable, so a role stores a swatch name and the chip
+    derives its background and text from this single hue via color-mix — that way adding a
+    role never needs new tokens.
+  */
+  --color-swatch-indigo: #6366f1;
+  --color-swatch-cyan: #06b6d4;
+  --color-swatch-violet: #8b5cf6;
+  --color-swatch-amber: #f59e0b;
+  --color-swatch-rose: #f43f5e;
+  --color-swatch-emerald: #10b981;
+  --color-swatch-sky: #0ea5e9;
+  --color-swatch-orange: #f97316;
+  --color-swatch-teal: #14b8a6;
+  --color-swatch-pink: #ec4899;
+}
+
+.dark {
+  --color-bg: #09090b;
+  --color-surface: #18181b;
+  --color-surface-2: #27272a;
+  --color-surface-3: #3f3f46;
+  --color-border: #27272a;
+  --color-border-strong: #3f3f46;
+
+  --color-fg: #fafafa;
+  --color-fg-muted: #a1a1aa;
+  --color-fg-subtle: #71717a;
+
+  --color-primary: #6366f1;
+  --color-primary-hover: #818cf8;
+  --color-primary-fg: #ffffff;
+  --color-primary-soft: #1e1b4b;
+  --color-primary-soft-fg: #a5b4fc;
+
+  --color-success: #22c55e;
+  --color-success-soft: #052e16;
+  --color-success-soft-fg: #86efac;
+
+  --color-warning: #f59e0b;
+  --color-warning-soft: #2e1a05;
+  --color-warning-soft-fg: #fcd34d;
+
+  --color-danger: #ef4444;
+  --color-danger-hover: #f87171;
+  --color-danger-fg: #ffffff;
+  --color-danger-soft: #3f0d0d;
+  --color-danger-soft-fg: #fca5a5;
+
+  --color-info: #0ea5e9;
+  --color-info-soft: #082f49;
+  --color-info-soft-fg: #7dd3fc;
+}

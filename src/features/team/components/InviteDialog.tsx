@@ -1,0 +1,170 @@
+import { Check, Copy } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import type { ID, Role } from '@shared/types'
+import { ApiError } from '@/lib/api-client'
+import { useSession } from '@/features/auth/api'
+import { useCreateInvite } from '../api'
+import {
+  Alert,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogTrigger,
+  Field,
+  Input,
+  useToast,
+} from '@/ui'
+import { RolePicker } from './RolePicker'
+
+export function InviteDialog({ roles, trigger }: { roles: Role[]; trigger: ReactNode }) {
+  const { org } = useSession()
+  const { toast } = useToast()
+  const createInvite = useCreateInvite(org.id)
+
+  const [open, setOpen] = useState(false)
+  const [email, setEmail] = useState('')
+  const [name, setName] = useState('')
+  const [roleIds, setRoleIds] = useState<ID[]>(() => (roles[1] ?? roles[0]) ? [(roles[1] ?? roles[0])!.id] : [])
+  const [primaryRoleId, setPrimaryRoleId] = useState<ID | undefined>(
+    () => (roles[1] ?? roles[0])?.id,
+  )
+  const [maxWeeklyHours, setMaxWeeklyHours] = useState(org.defaultMaxWeeklyHours)
+  const [link, setLink] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  const error = createInvite.error instanceof ApiError ? createInvite.error : undefined
+
+  function reset() {
+    setEmail('')
+    setName('')
+    setLink(null)
+    setCopied(false)
+    createInvite.reset()
+  }
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    if (!primaryRoleId) return
+    createInvite.mutate(
+      { email, name: name || undefined, roleIds, primaryRoleId, maxWeeklyHours },
+      {
+        onSuccess: ({ email: sent }) => {
+          setLink(`${window.location.origin}${sent.link}`)
+          toast({ title: 'Invite created', description: sent.to, tone: 'success' })
+        },
+      },
+    )
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) reset()
+      }}
+    >
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
+
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Invite someone to {org.name}</DialogTitle>
+          <DialogDescription>
+            They pick their own name when they accept; everything else is set here.
+          </DialogDescription>
+        </DialogHeader>
+
+        {link ? (
+          <>
+            <DialogBody className="space-y-3">
+              <Alert tone="success" title="Invite created">
+                There's no mail service behind this app, so the invite is waiting in the dev
+                Outbox. Send this link to {email} yourself.
+              </Alert>
+              <div className="flex gap-2">
+                <Input readOnly value={link} onFocus={(event) => event.target.select()} />
+                <Button
+                  icon={copied ? <Check /> : <Copy />}
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(link)
+                    setCopied(true)
+                  }}
+                >
+                  {copied ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+            </DialogBody>
+            <DialogFooter>
+              <Button variant="secondary" onClick={reset}>
+                Invite someone else
+              </Button>
+              <Button variant="primary" onClick={() => setOpen(false)}>
+                Done
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <form onSubmit={onSubmit} className="flex min-h-0 flex-col">
+            <DialogBody className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Email" required error={error?.fields?.email}>
+                  <Input
+                    required
+                    type="email"
+                    autoFocus
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </Field>
+                <Field label="Name" hint="Optional — they can set it themselves.">
+                  <Input value={name} onChange={(event) => setName(event.target.value)} />
+                </Field>
+              </div>
+
+              <RolePicker
+                roles={roles}
+                selected={roleIds}
+                primary={primaryRoleId}
+                onChange={(next) => {
+                  setRoleIds(next.roleIds)
+                  setPrimaryRoleId(next.primaryRoleId)
+                }}
+              />
+
+              <Field
+                label="Weekly hours cap"
+                hint="They can never be scheduled past this in a single week."
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  max={168}
+                  step={0.5}
+                  className="max-w-32"
+                  value={maxWeeklyHours}
+                  onChange={(event) => setMaxWeeklyHours(Number(event.target.value))}
+                />
+              </Field>
+
+              {error && !error.fields && <p className="text-sm text-danger">{error.message}</p>}
+            </DialogBody>
+
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" loading={createInvite.isPending}>
+                Create invite
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -1,0 +1,296 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link, createFileRoute } from '@tanstack/react-router'
+import { Check, Copy, MailPlus, MoreHorizontal, RotateCw, Trash2, UserPlus } from 'lucide-react'
+import { useState } from 'react'
+import { startOfWeekKey, todayKey, weekDateKeys } from '@shared/dates'
+import type { ID } from '@shared/types'
+import { formatRelativeTime } from '@/lib/format'
+import { useSession } from '@/features/auth/api'
+import { scheduleQuery } from '@/features/schedule/api'
+import { invitesQuery, membersQuery, useResendInvite, useRevokeInvite } from '@/features/team/api'
+import { EditMemberDialog } from '@/features/team/components/EditMemberDialog'
+import { InviteDialog } from '@/features/team/components/InviteDialog'
+import { Page, PageHeader, Section } from '@/layouts/PageHeader'
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  EmptyState,
+  HoursMeter,
+  IconButton,
+  LoadingBlock,
+  RoleChip,
+  Table,
+  Td,
+  Th,
+  useToast,
+} from '@/ui'
+
+export const Route = createFileRoute('/app/team/')({ component: TeamPage })
+
+function TeamPage() {
+  const { org, roles, isManager } = useSession()
+  const week = startOfWeekKey(todayKey(), org.weekStartsOn)
+  const weekDates = weekDateKeys(week)
+
+  const members = useQuery(membersQuery(org.id))
+  const invites = useQuery({ ...invitesQuery(org.id), enabled: isManager })
+  const schedule = useQuery(scheduleQuery(org.id, week, weekDates.at(-1)!))
+
+  const roleById = new Map(roles.map((role) => [role.id, role]))
+  const hours = schedule.data?.weeklyHours[week] ?? {}
+
+  if (members.isLoading) {
+    return (
+      <Page>
+        <LoadingBlock />
+      </Page>
+    )
+  }
+
+  const active = members.data?.filter((member) => member.status === 'active') ?? []
+  const inactive = members.data?.filter((member) => member.status !== 'active') ?? []
+  const pendingInvites = invites.data?.filter((invite) => invite.status === 'pending') ?? []
+
+  return (
+    <Page>
+      <PageHeader
+        title="Team"
+        description="Roles decide what someone can be scheduled as. The cap decides how much."
+        actions={
+          isManager && (
+            <InviteDialog
+              roles={roles}
+              trigger={
+                <Button variant="primary" icon={<MailPlus />}>
+                  Invite someone
+                </Button>
+              }
+            />
+          )
+        }
+        meta={
+          <>
+            <Badge tone="neutral">{active.length} active</Badge>
+            {pendingInvites.length > 0 && (
+              <Badge tone="warning">{pendingInvites.length} invite pending</Badge>
+            )}
+          </>
+        }
+      />
+
+      <Card>
+        <Table>
+          <thead>
+            <tr>
+              <Th>Person</Th>
+              <Th>Roles</Th>
+              <Th className="w-48">This week</Th>
+              {isManager && <Th className="w-10" />}
+            </tr>
+          </thead>
+          <tbody>
+            {active.map((member) => (
+              <tr key={member.id} className="group">
+                <Td>
+                  <Link
+                    to="/app/team/$userId"
+                    params={{ userId: member.id }}
+                    className="flex items-center gap-2.5"
+                  >
+                    <Avatar name={member.name} id={member.id} size="md" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium text-fg group-hover:underline">
+                        {member.name}
+                      </span>
+                      <span className="block truncate text-xs text-fg-muted">{member.email}</span>
+                    </span>
+                  </Link>
+                </Td>
+                <Td>
+                  <div className="flex flex-wrap gap-1">
+                    {member.roleIds.map((roleId) => {
+                      const role = roleById.get(roleId)
+                      return role ? (
+                        <RoleChip
+                          key={roleId}
+                          label={role.label}
+                          swatch={role.swatch}
+                          size="sm"
+                          className={roleId === member.primaryRoleId ? '' : 'opacity-70'}
+                        />
+                      ) : null
+                    })}
+                  </div>
+                </Td>
+                <Td>
+                  <HoursMeter hours={hours[member.id] ?? 0} max={member.maxWeeklyHours} />
+                </Td>
+                {isManager && (
+                  <Td>
+                    <EditMemberDialog
+                      member={member}
+                      roles={roles}
+                      currentWeekHours={hours[member.id] ?? 0}
+                      trigger={
+                        <IconButton label={`Edit ${member.name}`} variant="ghost" size="icon-sm">
+                          <MoreHorizontal />
+                        </IconButton>
+                      }
+                    />
+                  </Td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      </Card>
+
+      {isManager && (
+        <Section
+          title="Pending invites"
+          description="No mail is actually sent — copy the link, or find it in Dev tools."
+        >
+          {pendingInvites.length === 0 ? (
+            <EmptyState
+              icon={<UserPlus />}
+              title="No invites waiting"
+              description="Invite someone and their link appears here until they accept."
+            />
+          ) : (
+            <Card>
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Email</Th>
+                    <Th>Joining as</Th>
+                    <Th>Sent</Th>
+                    <Th className="w-40" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {pendingInvites.map((invite) => (
+                    <tr key={invite.id}>
+                      <Td>
+                        <span className="text-sm font-medium text-fg">{invite.email}</span>
+                        {invite.name && (
+                          <span className="block text-xs text-fg-muted">{invite.name}</span>
+                        )}
+                      </Td>
+                      <Td>
+                        <div className="flex flex-wrap gap-1">
+                          {invite.roleIds.map((roleId) => {
+                            const role = roleById.get(roleId)
+                            return role ? (
+                              <RoleChip
+                                key={roleId}
+                                label={role.label}
+                                swatch={role.swatch}
+                                size="sm"
+                              />
+                            ) : null
+                          })}
+                        </div>
+                      </Td>
+                      <Td className="text-xs text-fg-muted">
+                        {formatRelativeTime(invite.createdAt)}
+                      </Td>
+                      <Td>
+                        <InviteActions inviteId={invite.id} token={invite.token} />
+                      </Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            </Card>
+          )}
+        </Section>
+      )}
+
+      {inactive.length > 0 && (
+        <Section title="No longer on the team">
+          <Card className="divide-y divide-border">
+            {inactive.map((member) => (
+              <div key={member.id} className="flex items-center gap-3 px-4 py-2.5">
+                <Avatar name={member.name} id={member.id} size="sm" className="opacity-60" />
+                <span className="flex-1 text-sm text-fg-muted">{member.name}</span>
+                {isManager && (
+                  <EditMemberDialog
+                    member={member}
+                    roles={roles}
+                    trigger={
+                      <Button variant="ghost" size="sm">
+                        Reactivate
+                      </Button>
+                    }
+                  />
+                )}
+              </div>
+            ))}
+          </Card>
+        </Section>
+      )}
+    </Page>
+  )
+}
+
+function InviteActions({ inviteId, token }: { inviteId: ID; token: string }) {
+  const { toast } = useToast()
+  const resend = useResendInvite()
+  const revoke = useRevokeInvite()
+  const [copied, setCopied] = useState(false)
+
+  const link = `${window.location.origin}/accept-invite/${token}`
+
+  return (
+    <div className="flex items-center justify-end gap-1">
+      <Button
+        size="sm"
+        variant="secondary"
+        icon={copied ? <Check /> : <Copy />}
+        onClick={async () => {
+          await navigator.clipboard.writeText(link)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1500)
+        }}
+      >
+        {copied ? 'Copied' : 'Link'}
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <IconButton label="More" variant="ghost" size="icon-sm">
+            <MoreHorizontal />
+          </IconButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem
+            onSelect={() =>
+              resend.mutate(inviteId, {
+                // A resend mints a new token, so any previously shared link stops working.
+                onSuccess: () =>
+                  toast({ title: 'New link created', description: 'The old link no longer works.' }),
+              })
+            }
+          >
+            <RotateCw />
+            Resend with a new link
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            destructive
+            onSelect={() =>
+              revoke.mutate(inviteId, { onSuccess: () => toast({ title: 'Invite withdrawn' }) })
+            }
+          >
+            <Trash2 />
+            Withdraw invite
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  )
+}
