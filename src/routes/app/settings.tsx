@@ -7,7 +7,7 @@ export const Route = createFileRoute('/app/settings')({
   // controls that will only ever 403.
   beforeLoad: async ({ context }) => {
     const session = await context.queryClient.ensureQueryData(sessionQuery())
-    if (!session.isManager) throw redirect({ to: '/app/dashboard' })
+    if (!session?.isManager) throw redirect({ to: '/app/dashboard' })
   },
   component: SettingsLayout,
 })

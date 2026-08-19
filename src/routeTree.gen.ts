@@ -17,7 +17,6 @@ import { Route as AcceptInviteTokenRouteImport } from './routes/accept-invite.$t
 import { Route as AppIndexRouteImport } from './routes/app/index'
 import { Route as AppChecklistsRouteImport } from './routes/app/checklists'
 import { Route as AppDashboardRouteImport } from './routes/app/dashboard'
-import { Route as AppDevRouteImport } from './routes/app/dev'
 import { Route as AppNotificationsRouteImport } from './routes/app/notifications'
 import { Route as AppRequestsRouteImport } from './routes/app/requests'
 import { Route as AppSettingsRouteImport } from './routes/app/settings'
@@ -72,11 +71,6 @@ const AppChecklistsRoute = AppChecklistsRouteImport.update({
 const AppDashboardRoute = AppDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppDevRoute = AppDevRouteImport.update({
-  id: '/dev',
-  path: '/dev',
   getParentRoute: () => AppRoute,
 } as any)
 const AppNotificationsRoute = AppNotificationsRouteImport.update({
@@ -163,7 +157,6 @@ export interface FileRoutesByFullPath {
   '/accept-invite/$token': typeof AcceptInviteTokenRoute
   '/app/checklists': typeof AppChecklistsRoute
   '/app/dashboard': typeof AppDashboardRoute
-  '/app/dev': typeof AppDevRoute
   '/app/notifications': typeof AppNotificationsRoute
   '/app/requests': typeof AppRequestsRoute
   '/app/settings': typeof AppSettingsRouteWithChildren
@@ -188,7 +181,6 @@ export interface FileRoutesByTo {
   '/accept-invite/$token': typeof AcceptInviteTokenRoute
   '/app/checklists': typeof AppChecklistsRoute
   '/app/dashboard': typeof AppDashboardRoute
-  '/app/dev': typeof AppDevRoute
   '/app/notifications': typeof AppNotificationsRoute
   '/app/requests': typeof AppRequestsRoute
   '/app': typeof AppIndexRoute
@@ -214,7 +206,6 @@ export interface FileRoutesById {
   '/accept-invite/$token': typeof AcceptInviteTokenRoute
   '/app/checklists': typeof AppChecklistsRoute
   '/app/dashboard': typeof AppDashboardRoute
-  '/app/dev': typeof AppDevRoute
   '/app/notifications': typeof AppNotificationsRoute
   '/app/requests': typeof AppRequestsRoute
   '/app/settings': typeof AppSettingsRouteWithChildren
@@ -242,7 +233,6 @@ export interface FileRouteTypes {
     | '/accept-invite/$token'
     | '/app/checklists'
     | '/app/dashboard'
-    | '/app/dev'
     | '/app/notifications'
     | '/app/requests'
     | '/app/settings'
@@ -267,7 +257,6 @@ export interface FileRouteTypes {
     | '/accept-invite/$token'
     | '/app/checklists'
     | '/app/dashboard'
-    | '/app/dev'
     | '/app/notifications'
     | '/app/requests'
     | '/app'
@@ -292,7 +281,6 @@ export interface FileRouteTypes {
     | '/accept-invite/$token'
     | '/app/checklists'
     | '/app/dashboard'
-    | '/app/dev'
     | '/app/notifications'
     | '/app/requests'
     | '/app/settings'
@@ -375,13 +363,6 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/app/dashboard'
       preLoaderRoute: typeof AppDashboardRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/app/dev': {
-      id: '/app/dev'
-      path: '/dev'
-      fullPath: '/app/dev'
-      preLoaderRoute: typeof AppDevRouteImport
       parentRoute: typeof AppRoute
     }
     '/app/notifications': {
@@ -517,7 +498,6 @@ const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
 interface AppRouteChildren {
   AppChecklistsRoute: typeof AppChecklistsRoute
   AppDashboardRoute: typeof AppDashboardRoute
-  AppDevRoute: typeof AppDevRoute
   AppNotificationsRoute: typeof AppNotificationsRoute
   AppRequestsRoute: typeof AppRequestsRoute
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
@@ -533,7 +513,6 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppChecklistsRoute: AppChecklistsRoute,
   AppDashboardRoute: AppDashboardRoute,
-  AppDevRoute: AppDevRoute,
   AppNotificationsRoute: AppNotificationsRoute,
   AppRequestsRoute: AppRequestsRoute,
   AppSettingsRoute: AppSettingsRouteWithChildren,

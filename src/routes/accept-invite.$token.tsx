@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useState, type FormEvent } from 'react'
 import { formatDateKeyShort } from '@shared/dates'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { useAcceptInvite } from '@/features/auth/api'
 import { invitePreviewQuery } from '@/features/team/api'
 import { AuthLayout } from '@/layouts/AuthLayout'
@@ -16,9 +16,10 @@ function AcceptInvitePage() {
   const { data, isLoading, error } = useQuery(invitePreviewQuery(token))
   const accept = useAcceptInvite()
   const [name, setName] = useState('')
+  const [password, setPassword] = useState('')
 
   useEffect(() => {
-    if (data?.invite.name) setName(data.invite.name)
+    if (data?.name) setName(data.name)
   }, [data])
 
   if (isLoading) {
@@ -30,7 +31,8 @@ function AcceptInvitePage() {
   }
 
   if (error || !data) {
-    const message = error instanceof ApiError ? error.message : 'That invite link is not valid'
+    const message =
+      error instanceof GraphQLError ? error.message : 'That invite link is not valid'
     return (
       <AuthLayout
         title="This invite won't open"
@@ -49,13 +51,16 @@ function AcceptInvitePage() {
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
-    accept.mutate({ token, name }, { onSuccess: () => void navigate({ to: '/app/dashboard' }) })
+    accept.mutate(
+      { token, name, password },
+      { onSuccess: () => void navigate({ to: '/app/dashboard' }) },
+    )
   }
 
   return (
     <AuthLayout
-      title={`Join ${data.org.name}`}
-      description={`${data.invitedByName} invited ${data.invite.email}.`}
+      title={`Join ${data.organisationName}`}
+      description={`${data.invitedByName} invited ${data.email}.`}
     >
       <div className="mb-5 rounded-lg bg-surface-2 p-3">
         <p className="text-xs font-medium text-fg-muted">You'll join as</p>
@@ -65,7 +70,7 @@ function AcceptInvitePage() {
           ))}
         </div>
         <p className="mt-2 text-[11px] text-fg-subtle">
-          Invite valid until {formatDateKeyShort(data.invite.expiresAt.slice(0, 10))}
+          Invite valid until {formatDateKeyShort(data.expiresAt.slice(0, 10))}
         </p>
       </div>
 
@@ -80,7 +85,22 @@ function AcceptInvitePage() {
           />
         </Field>
 
-        {accept.error instanceof ApiError && (
+        <Field
+          label="Choose a password"
+          required
+          hint="You'll use this and your email to sign in from now on."
+        >
+          <Input
+            type="password"
+            required
+            minLength={8}
+            autoComplete="new-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </Field>
+
+        {accept.error instanceof GraphQLError && (
           <p className="text-sm text-danger">{accept.error.message}</p>
         )}
 

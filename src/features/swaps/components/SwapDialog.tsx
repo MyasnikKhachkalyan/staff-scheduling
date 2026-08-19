@@ -1,13 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeftRight, ChevronDown, Handshake } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import type { SwapCandidateDto } from '@shared/api'
 import { formatDateKeyShort, formatTimeRange } from '@shared/dates'
 import { formatShiftLength } from '@shared/shifts'
-import type { Assignment, Role, User } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import type {
+  SwapCandidate, Assignment, Role, User } from '@shared/types'
+import { GraphQLError } from '@/lib/graphql'
 import { cn } from '@/lib/cn'
-import { useSession } from '@/features/auth/api'
 import { swapCandidatesQuery, useCreateSwap } from '../api'
 import {
   Alert,
@@ -69,7 +68,6 @@ export function SwapDialog({
   /** Offered when no legal swap exists — the only route left is a manager. */
   onAskForCover?: () => void
 }) {
-  const { org } = useSession()
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -77,17 +75,17 @@ export function SwapDialog({
   const [showHidden, setShowHidden] = useState(false)
 
   const candidates = useQuery({
-    ...swapCandidatesQuery(org.id, assignment.id),
+    ...swapCandidatesQuery(assignment.id),
     enabled: open,
   })
-  const createSwap = useCreateSwap(org.id)
+  const createSwap = useCreateSwap()
 
   const memberById = new Map(members.map((member) => [member.id, member]))
   const roleById = new Map(roles.map((role) => [role.id, role]))
   const myRole = roleById.get(assignment.roleId)
 
-  const eligible = candidates.data?.candidates.filter((candidate) => candidate.valid) ?? []
-  const hidden = candidates.data?.candidates.filter((candidate) => !candidate.valid) ?? []
+  const eligible = candidates.data?.filter((candidate) => candidate.valid) ?? []
+  const hidden = candidates.data?.filter((candidate) => !candidate.valid) ?? []
 
   function submit() {
     if (!chosen) return
@@ -107,7 +105,7 @@ export function SwapDialog({
         onError: (error) =>
           toast({
             title: 'Could not request that swap',
-            description: error instanceof ApiError ? error.message : undefined,
+            description: error instanceof GraphQLError ? error.message : undefined,
             tone: 'danger',
           }),
       },
@@ -250,7 +248,7 @@ function HiddenCandidate({
   candidate,
   member,
 }: {
-  candidate: SwapCandidateDto
+  candidate: SwapCandidate
   member?: User
 }) {
   return (

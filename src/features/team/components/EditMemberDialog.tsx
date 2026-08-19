@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { formatHours } from '@shared/shifts'
 import type { ID, Role, User } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { useSession } from '@/features/auth/api'
 import { useUpdateMember } from '../api'
 import {
@@ -40,12 +40,12 @@ export function EditMemberDialog({
 
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(member.name)
-  const [roleIds, setRoleIds] = useState<ID[]>(member.roleIds)
+  const [roleIds, setRoleIds] = useState<ID[]>(member.roles.map((role) => role.id))
   const [primaryRoleId, setPrimaryRoleId] = useState<ID>(member.primaryRoleId)
   const [maxWeeklyHours, setMaxWeeklyHours] = useState(member.maxWeeklyHours)
   const [active, setActive] = useState(member.status === 'active')
 
-  const error = update.error instanceof ApiError ? update.error : undefined
+  const error = update.error instanceof GraphQLError ? update.error : undefined
   const capBelowScheduled =
     currentWeekHours !== undefined && maxWeeklyHours < currentWeekHours
 

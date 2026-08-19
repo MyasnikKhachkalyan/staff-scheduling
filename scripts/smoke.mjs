@@ -12,7 +12,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 
-const BASE = process.env.SMOKE_BASE ?? 'http://localhost:5199'
+const BASE = process.env.SMOKE_BASE ?? 'http://localhost:5173'
 const args = process.argv.slice(2)
 const flag = (name, fallback) => {
   const index = args.indexOf(`--${name}`)
@@ -45,7 +45,6 @@ const ROUTES = [
   '/app/settings/shifts',
   '/app/settings/staffing',
   '/app/settings/checklists',
-  '/app/dev',
 ]
 
 /** Noise that is expected in dev and says nothing about the app being broken. */
@@ -79,23 +78,46 @@ page.on('requestfailed', (request) => {
   problems.push({ route: current, kind: 'request', text: `${request.url()} — ${request.failure()?.errorText}` })
 })
 page.on('response', (response) => {
-  if (!response.url().includes('/api/')) return
+  if (!response.url().includes('/graphql')) return
   if (response.status() >= 500) {
     problems.push({ route: current, kind: 'api', text: `${response.status()} ${response.url()}` })
   }
 })
 
-// Playwright's request context shares cookies with the page, so this signs the browser in.
-const login = await context.request.post(`${BASE}/api/auth/login`, {
-  data: { email: `${user}@kingscross.venue` },
+/*
+  Playwright's request context shares cookies with the page, so this signs the browser in for
+  real — email and password, through the same mutation the login form uses. The password is
+  the one `make seed` prints; override it with SMOKE_PASSWORD if the venue was seeded with
+  a different DEV_PASSWORD.
+*/
+const password = process.env.SMOKE_PASSWORD ?? 'rota-dev'
+const login = await context.request.post(`${BASE}/graphql`, {
+  headers: { 'content-type': 'application/json' },
+  data: {
+    query: `
+      mutation SignIn($email: String!, $password: String!) {
+        login(email: $email, password: $password) {
+          __typename
+          ... on AuthSuccess { viewer { isManager user { name } } }
+          ... on MutationError { code message }
+        }
+      }
+    `,
+    variables: { email: `${user}@kingscross.venue`, password },
+  },
 })
-if (!login.ok()) {
-  console.error(`Could not sign in as ${user}: ${login.status()} ${await login.text()}`)
+const body = await login.json()
+const result = body?.data?.login
+if (!login.ok() || result?.__typename !== 'AuthSuccess') {
+  console.error(
+    `Could not sign in as ${user}: ${result?.message ?? login.status()}\n` +
+      'Is the service up and seeded? `make up && make migrate && make seed` in staff-scheduling-service.',
+  )
   await browser.close()
   process.exit(1)
 }
-const session = await login.json()
-console.log(`Signed in as ${session.user.name} (${session.isManager ? 'manager' : 'staff'})\n`)
+const { viewer } = result
+console.log(`Signed in as ${viewer.user.name} (${viewer.isManager ? 'manager' : 'staff'})\n`)
 
 if (shots) await mkdir('.smoke', { recursive: true })
 

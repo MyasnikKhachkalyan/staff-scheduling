@@ -4,7 +4,7 @@ import { ClipboardList, GripVertical, Plus, Trash2 } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { WEEKDAY_SHORT, orderedWeekdays } from '@shared/dates'
 import type { ChecklistSlot, ChecklistTemplate, ID, Weekday } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { cn } from '@/lib/cn'
 import { useSession } from '@/features/auth/api'
 import {
@@ -66,8 +66,8 @@ function TemplateDialog({
 }) {
   const { org } = useSession()
   const { toast } = useToast()
-  const roles = useQuery(rolesQuery(org.id))
-  const save = useSaveChecklistTemplate(org.id)
+  const roles = useQuery(rolesQuery())
+  const save = useSaveChecklistTemplate(template?.id)
 
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(template?.name ?? '')
@@ -80,18 +80,17 @@ function TemplateDialog({
     template?.items.map((item) => ({
       id: item.id,
       label: item.label,
-      requiredRoleId: item.requiredRoleId,
+      requiredRoleId: item.requiredRoleId ?? undefined,
     })) ?? [{ label: '' }],
   )
 
-  const error = save.error instanceof ApiError ? save.error : undefined
+  const error = save.error instanceof GraphQLError ? save.error : undefined
   const validItems = items.filter((item) => item.label.trim().length > 1)
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     save.mutate(
       {
-        templateId: template?.id,
         name,
         slot,
         weekdays,
@@ -283,8 +282,8 @@ function TemplateDialog({
 function ChecklistSettingsPage() {
   const { org } = useSession()
   const { toast } = useToast()
-  const templates = useQuery(checklistTemplatesQuery(org.id))
-  const roles = useQuery(rolesQuery(org.id))
+  const templates = useQuery(checklistTemplatesQuery())
+  const roles = useQuery(rolesQuery())
   const remove = useDeleteChecklistTemplate()
 
   if (templates.isLoading) return <LoadingBlock />

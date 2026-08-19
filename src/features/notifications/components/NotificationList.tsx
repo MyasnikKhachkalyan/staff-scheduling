@@ -19,8 +19,7 @@ const ICONS: Record<NotificationType, ComponentType<{ className?: string }>> = {
   cover_released: AlertTriangle,
   cover_declined: Handshake,
   shift_assigned: CalendarPlus,
-  shift_updated: CalendarPlus,
-  shift_removed: CalendarPlus,
+  cover_withdrawn: AlertTriangle,
   coverage_shortfall: AlertTriangle,
   invite_accepted: UserPlus,
 }
@@ -32,7 +31,8 @@ export function NotificationRow({
   notification: Notification
   onNavigate?: () => void
 }) {
-  const Icon = ICONS[notification.type] ?? Info
+  // The service will grow notification kinds without asking; an unknown one still shows.
+  const Icon = ICONS[notification.type as NotificationType] ?? Info
   const markRead = useMarkNotificationRead()
   const respond = useRespondToSwap()
   const navigate = useNavigate()

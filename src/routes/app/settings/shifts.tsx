@@ -5,8 +5,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { durationHours, formatTimeRange, isOvernight } from '@shared/dates'
 import { formatHours } from '@shared/shifts'
 import type { ShiftTemplate } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
-import { useSession } from '@/features/auth/api'
+import { GraphQLError } from '@/lib/graphql'
 import {
   shiftTemplatesQuery,
   useCreateShiftTemplate,
@@ -45,10 +44,9 @@ function TemplateDialog({
   template?: ShiftTemplate
   trigger: ReactNode
 }) {
-  const { org } = useSession()
   const { toast } = useToast()
-  const create = useCreateShiftTemplate(org.id)
-  const update = useUpdateShiftTemplate()
+  const create = useCreateShiftTemplate()
+  const update = useUpdateShiftTemplate(template?.id ?? '')
   const mutation = template ? update : create
 
   const [open, setOpen] = useState(false)
@@ -56,7 +54,7 @@ function TemplateDialog({
   const [start, setStart] = useState(template?.start ?? '09:00')
   const [end, setEnd] = useState(template?.end ?? '17:00')
 
-  const error = mutation.error instanceof ApiError ? mutation.error : undefined
+  const error = mutation.error instanceof GraphQLError ? mutation.error : undefined
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
@@ -66,7 +64,7 @@ function TemplateDialog({
         setOpen(false)
       },
     }
-    if (template) update.mutate({ templateId: template.id, label, start, end }, done)
+    if (template) update.mutate({ label, start, end }, done)
     else create.mutate({ label, start, end }, done)
   }
 
@@ -125,9 +123,8 @@ function TemplateDialog({
 }
 
 function ShiftSettingsPage() {
-  const { org } = useSession()
   const { toast } = useToast()
-  const templates = useQuery(shiftTemplatesQuery(org.id))
+  const templates = useQuery(shiftTemplatesQuery())
   const remove = useDeleteShiftTemplate()
 
   if (templates.isLoading) return <LoadingBlock />

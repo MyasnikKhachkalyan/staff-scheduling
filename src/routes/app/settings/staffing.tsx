@@ -44,8 +44,18 @@ interface Draft {
   minByRole: Record<ID, number>
 }
 
+/** The service serves minimums as a list; a form wants them keyed by role. */
 function draftFrom(rule: StaffingRule | undefined): Draft {
-  return { minTotal: rule?.minTotal ?? 0, minByRole: { ...(rule?.minByRole ?? {}) } }
+  return {
+    minTotal: rule?.minTotal ?? 0,
+    minByRole: Object.fromEntries(
+      (rule?.minByRole ?? []).map((entry) => [entry.roleId, entry.minCount]),
+    ),
+  }
+}
+
+function minimumFor(rule: StaffingRule, roleId: ID): number {
+  return rule.minByRole.find((entry) => entry.roleId === roleId)?.minCount ?? 0
 }
 
 function sumOfRoles(draft: Draft): number {
@@ -110,9 +120,8 @@ function WeekdayRow({
   rule: StaffingRule | undefined
   roles: { id: ID; label: string; swatch: Parameters<typeof RoleChip>[0]['swatch'] }[]
 }) {
-  const { org } = useSession()
   const { toast } = useToast()
-  const save = useSaveWeekdayRule(org.id)
+  const save = useSaveWeekdayRule(weekday)
   const [draft, setDraft] = useState<Draft>(() => draftFrom(rule))
 
   const saved = draftFrom(rule)
@@ -139,10 +148,10 @@ function WeekdayRow({
           <Button
             size="sm"
             variant="primary"
-            loading={save.isPending && save.variables?.weekday === weekday}
+            loading={save.isPending}
             onClick={() =>
               save.mutate(
-                { weekday, ...draft },
+                draft,
                 { onSuccess: () => toast({ title: `${WEEKDAY_LABELS[weekday]} updated` }) },
               )
             }
@@ -199,7 +208,7 @@ function DateOverrideDialog({
             loading={save.isPending}
             onClick={() =>
               save.mutate(
-                { date, ...draft },
+                draft,
                 {
                   onSuccess: () => {
                     toast({ title: `${formatDateKeyLong(date)} overridden`, tone: 'success' })
@@ -220,14 +229,14 @@ function DateOverrideDialog({
 function StaffingSettingsPage() {
   const { org } = useSession()
   const { toast } = useToast()
-  const rules = useQuery(staffingRulesQuery(org.id))
-  const roles = useQuery(rolesQuery(org.id))
-  const clearOverride = useClearDateRule(org.id)
+  const rules = useQuery(staffingRulesQuery())
+  const roles = useQuery(rolesQuery())
+  const clearOverride = useClearDateRule()
 
   const weekdayRules = useMemo(() => {
     const map = new Map<Weekday, StaffingRule>()
     for (const rule of rules.data ?? []) {
-      if (rule.scope === 'weekday' && rule.weekday !== undefined) map.set(rule.weekday, rule)
+      if (rule.scope === 'weekday' && rule.weekday !== null) map.set(rule.weekday, rule)
     }
     return map
   }, [rules.data])
@@ -281,7 +290,7 @@ function StaffingSettingsPage() {
                 </span>
                 <Badge tone="neutral">{rule.minTotal} total</Badge>
                 {roleList.map((role) => {
-                  const min = rule.minByRole[role.id] ?? 0
+                  const min = minimumFor(rule, role.id)
                   return min > 0 ? (
                     <span key={role.id} className="inline-flex items-center gap-1 text-xs text-fg-muted">
                       <RoleChip label={role.label} swatch={role.swatch} dotOnly />

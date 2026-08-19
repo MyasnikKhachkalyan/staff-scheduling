@@ -1,13 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { Handshake, TriangleAlert, UserX } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { computeCoverage, describeShortfall } from '@shared/coverage'
 import { formatDateKeyLong, formatTimeRange } from '@shared/dates'
 import { formatHours } from '@shared/shifts'
 import type { Assignment, CoverRequest, Role, User } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { cn } from '@/lib/cn'
-import { useSession } from '@/features/auth/api'
 import { assignableQuery, scheduleQuery } from '@/features/schedule/api'
 import { useResolveCoverRequest } from '../api'
 import {
@@ -47,7 +45,6 @@ export function CoverResolveDialog({
   members: User[]
   trigger: ReactNode
 }) {
-  const { org } = useSession()
   const { toast } = useToast()
   const resolve = useResolveCoverRequest()
 
@@ -58,7 +55,6 @@ export function CoverResolveDialog({
 
   const assignable = useQuery(
     assignableQuery(
-      org.id,
       open
         ? {
             date: assignment.date,
@@ -71,30 +67,31 @@ export function CoverResolveDialog({
     ),
   )
   const day = useQuery({
-    ...scheduleQuery(org.id, assignment.date, assignment.date),
+    ...scheduleQuery(assignment.date, assignment.date),
     enabled: open,
   })
 
   const memberById = new Map(members.map((member) => [member.id, member]))
+  const roleById = new Map((day.data?.roles ?? []).map((role) => [role.id, role]))
 
   // The person asking for cover is obviously not a candidate to cover it.
   const candidates = (assignable.data ?? []).filter(
-    (entry) => entry.userId !== request.requestedByUserId,
+    (entry) => entry.user.id !== request.requestedByUserId,
   )
-  const eligibleCount = candidates.filter((entry) => !entry.blocked).length
+  const eligibleCount = candidates.filter((entry) => entry.eligible).length
 
   const items = candidates
     .map((entry) => {
-      const member = memberById.get(entry.userId)
+      const member = memberById.get(entry.user.id)
       if (!member) return null
       return {
-        value: entry.userId,
+        value: entry.user.id,
         label: member.name,
         keywords: member.email,
-        disabled: Boolean(entry.blocked),
-        group: entry.blocked ? "Can't cover it" : 'Can cover it',
+        disabled: !entry.eligible,
+        group: entry.eligible ? 'Can cover it' : "Can't cover it",
         note:
-          entry.blocked?.message ??
+          entry.blockedMessage ??
           (entry.warnings.length > 0
             ? entry.warnings.map((warning) => warning.message).join(' · ')
             : undefined),
@@ -106,7 +103,7 @@ export function CoverResolveDialog({
               <span
                 className={cn(
                   'block text-[11px] tabular-nums',
-                  entry.blocked ? 'text-danger' : 'text-fg-muted',
+                  !entry.eligible ? 'text-danger' : 'text-fg-muted',
                 )}
               >
                 {formatHours(entry.hours.current)} → {formatHours(entry.hours.projected)} of{' '}
@@ -120,14 +117,25 @@ export function CoverResolveDialog({
     .filter((item): item is NonNullable<typeof item> => item !== null)
     .sort((a, b) => Number(a.disabled) - Number(b.disabled))
 
-  // What the day looks like if the shift is simply dropped.
-  const afterRelease = day.data
-    ? computeCoverage(
-        assignment.date,
-        day.data.assignments.filter((entry) => entry.id !== assignment.id),
-        day.data.staffingRules,
-        day.data.roles,
-      )
+  /*
+    What the day looks like if the shift is simply dropped. This is arithmetic on the
+    coverage the server already computed — one fewer person, one fewer in that role — not a
+    second copy of the coverage rule. Resolving which staffing rule applies to a date, and
+    what counts towards which role, stays on the server where it belongs.
+  */
+  const covered = day.data?.schedule[0]?.coverage
+  const afterRelease = covered
+    ? {
+        total: covered.total - 1,
+        minTotal: covered.minTotal,
+        short: covered.total - 1 < covered.minTotal,
+        roleShortfalls: covered.byRole
+          .map((entry) => ({
+            ...entry,
+            have: entry.roleId === assignment.roleId ? entry.have - 1 : entry.have,
+          }))
+          .filter((entry) => entry.have < entry.min),
+      }
     : undefined
 
   function submit() {
@@ -147,7 +155,7 @@ export function CoverResolveDialog({
       onError: (error: unknown) =>
         toast({
           title: 'Could not do that',
-          description: error instanceof ApiError ? error.message : undefined,
+          description: error instanceof GraphQLError ? error.message : undefined,
           tone: 'danger' as const,
         }),
     }
@@ -247,15 +255,22 @@ export function CoverResolveDialog({
 
           {path === 'release' && afterRelease && (
             <Alert
-              tone={afterRelease.status === 'short' ? 'warning' : 'info'}
+              tone={
+                afterRelease.short || afterRelease.roleShortfalls.length > 0 ? 'warning' : 'info'
+              }
               title={
-                afterRelease.status === 'short'
+                afterRelease.short || afterRelease.roleShortfalls.length > 0
                   ? 'This leaves the day short'
                   : 'The day still meets its minimum'
               }
             >
-              {afterRelease.status === 'short'
-                ? describeShortfall(afterRelease, day.data?.roles ?? []).join(' · ')
+              {afterRelease.roleShortfalls.length > 0
+                ? afterRelease.roleShortfalls
+                    .map((entry) => {
+                      const label = roleById.get(entry.roleId)?.label ?? 'that role'
+                      return `${entry.min - entry.have} short of ${entry.min} ${label}`
+                    })
+                    .join(' · ')
                 : `${afterRelease.total} of ${afterRelease.minTotal} still on.`}
             </Alert>
           )}

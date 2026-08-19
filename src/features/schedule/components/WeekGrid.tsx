@@ -1,10 +1,9 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
-import type { SchedulePayload } from '@shared/api'
+import type { Board } from '@/features/schedule/api'
 import { WEEKDAY_SHORT, parseDateKey, todayKey, weekDateKeys } from '@shared/dates'
-import { deriveRoster } from '@shared/shifts'
 import type { Assignment, DateKey, ID } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { cn } from '@/lib/cn'
 import { useSession } from '@/features/auth/api'
 import { useUpdateAssignment } from '../api'
@@ -19,7 +18,7 @@ export function WeekGrid({
   onSelectAssignment,
 }: {
   weekStart: DateKey
-  schedule: SchedulePayload
+  schedule: Board
   onSelectAssignment: (assignment: Assignment) => void
 }) {
   const { user, isManager } = useSession()
@@ -32,7 +31,7 @@ export function WeekGrid({
 
   const memberById = new Map(schedule.members.map((member) => [member.id, member]))
   const roleById = new Map(schedule.roles.map((role) => [role.id, role]))
-  const coverageByDate = new Map(schedule.coverage.map((day) => [day.date, day]))
+  const dayByDate = new Map(schedule.schedule.map((day) => [day.date, day]))
   const swapAssignmentIds = new Set(
     schedule.swaps.flatMap((swap) => [swap.fromAssignmentId, swap.toAssignmentId]),
   )
@@ -40,7 +39,9 @@ export function WeekGrid({
 
   function drop(date: DateKey, assignmentId: ID) {
     setDragOver(null)
-    const assignment = schedule.assignments.find((entry) => entry.id === assignmentId)
+    const assignment = schedule.schedule
+      .flatMap((day) => day.assignments)
+      .find((entry) => entry.id === assignmentId)
     if (!assignment || assignment.date === date) return
 
     moveShift.mutate(
@@ -52,7 +53,7 @@ export function WeekGrid({
         onError: (error) =>
           toast({
             title: 'Could not move that shift',
-            description: error instanceof ApiError ? error.message : undefined,
+            description: error instanceof GraphQLError ? error.message : undefined,
             tone: 'danger',
           }),
       },
@@ -62,11 +63,10 @@ export function WeekGrid({
   return (
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-7">
       {dates.map((date) => {
-        const dayAssignments = schedule.assignments.filter(
-          (assignment) => assignment.date === date,
-        )
-        const roster = deriveRoster(dayAssignments)
-        const coverage = coverageByDate.get(date)
+        // Opener, closer and coverage are fields on the day; the server worked them out.
+        const day = dayByDate.get(date)
+        const dayAssignments = day?.assignments ?? []
+        const coverage = day?.coverage
         const isToday = date === today
         const isPast = date < today
 
@@ -123,14 +123,14 @@ export function WeekGrid({
             </div>
 
             <div className="flex flex-1 flex-col gap-1.5 p-1.5">
-              {roster.sorted.map((assignment) => (
+              {dayAssignments.map((assignment) => (
                 <ShiftCard
                   key={assignment.id}
                   assignment={assignment}
                   member={memberById.get(assignment.userId)}
                   role={roleById.get(assignment.roleId)}
-                  isOpener={roster.opener?.id === assignment.id}
-                  isCloser={roster.closer?.id === assignment.id}
+                  isOpener={day?.opener?.id === assignment.id}
+                  isCloser={day?.closer?.id === assignment.id}
                   isMine={assignment.userId === user.id}
                   hasPendingSwap={swapAssignmentIds.has(assignment.id)}
                   hasOpenCover={coverAssignmentIds.has(assignment.id)}
@@ -159,7 +159,7 @@ export function WeekGrid({
                 />
               )}
 
-              {roster.sorted.length === 0 && !isManager && (
+              {dayAssignments.length === 0 && !isManager && (
                 <p className="px-1 py-4 text-center text-[11px] text-fg-subtle">Nobody on</p>
               )}
             </div>

@@ -3,16 +3,24 @@
 Frontend for scheduling a venue team: who works when, how many people each day needs, who
 can trade a shift with whom, and what has to be ticked off in the building each day.
 
-The backend is mocked by a folder of JSON files served from inside the Vite dev server, so
-`npm run dev` is the only command you need and the app talks to it over real `fetch`.
+The backend is [`staff-scheduling-service`](https://github.com/MyasnikKhachkalyan/staff-scheduling-service)
+— GraphQL on FastAPI and Postgres. **It owns the scheduling rules**; this app asks rather than
+deciding for itself, which is why there is no coverage or hour-cap logic in here to drift.
 
 ```bash
+# in staff-scheduling-service
+make up && make migrate && make seed   # prints the dev password
+
+# here
 npm install
-npm run dev          # app + mock API on http://localhost:5173
+npm run dev          # http://localhost:5173, /graphql proxied to the service
 ```
 
-Sign in with any seeded email (`priya@kingscross.venue`, `ben@kingscross.venue`, …) or pick
-someone from the "continue as" list. Priya and Marcus are managers; everyone else is staff.
+Sign in with a seeded email (`priya@kingscross.venue`, `ben@kingscross.venue`, …) and the
+password `make seed` printed. Priya and Marcus are managers; everyone else is staff.
+
+Vite proxies `/graphql` to the service so the browser sees one origin: the session cookie
+needs no CORS exemption or SameSite special-casing. Point it elsewhere with `ROTA_SERVICE`.
 
 ## The three rules the app is built around
 
@@ -40,73 +48,77 @@ reassign it (subject to the same cap), leave it unfilled, or decline.
 ## Layout
 
 ```
-shared/            domain logic imported by BOTH the app and the mock API
-  coverage.ts        minimums met / short, per day and per role
-  hours.ts           week boundaries, weekly totals, cap checks
-  swaps.ts           swap equivalence — the heart of the thing
-  shifts.ts          durations, opener/closer, overnight handling
-  availability.ts    unavailability lookups
-  permissions.ts     manager vs staff
-vite/mock-api/     the JSON-file backend, mounted as a Vite plugin
+shared/schema.ts   the service's GraphQL types, by hand — see below
+shared/types.ts    the app's vocabulary over those types
+shared/dates.ts    week keys, formatting, overnight-aware durations
+shared/shifts.ts   pure formatters: formatHours, formatShiftLength
+src/lib/graphql.ts the client: one request function, two kinds of failure
 src/ui/            the component library (Radix + CVA + Tailwind)
 src/layouts/       app shell, auth layout, page and settings scaffolding
 src/features/      one folder per domain: api.ts + components/
 src/routes/        TanStack Router file-based routes
-mock-db/           the database — plain JSON, hand-editable while running
 ```
 
-`shared/` is deliberately free of browser and Node APIs so the same coverage and swap rules
-run on both sides. The API is the authority; the client mirrors the rules only for instant
-feedback.
+**There are no scheduling rules in `shared/` any more.** Coverage, weekly hours, swap
+equivalence, availability matching and permissions all moved to the service; what is left is
+date arithmetic and number-to-string formatting. A `ScheduleDay` arrives with its coverage,
+its shortfall reasons in words, its opener and closer, its weekly hours, and a flag on any
+shift the person said they could not work.
 
-## Mock backend
+## Types, and why there is no codegen
 
-- Reads and writes `mock-db/*.json`. Writes are atomic (write-then-rename) and serialised
-  behind a single lock, so two in-flight requests can't clobber each other.
-- Seeds itself on first request if `mock-db/` is missing.
-- Adds 90–220ms of latency so loading and pending states are exercised during development.
-- Enforces every rule server-side — caps, clashes, swap equivalence, role-gated checklist
-  attribution — not just in the UI.
-- **Dev/preview only.** A plain `vite build` output has no server attached to it. Pointing the
-  app at a real API is a change to `BASE` in `src/lib/api-client.ts`.
+`shared/schema.ts` mirrors the service's committed `schema.graphql` by hand. Codegen was
+tried and removed: it can only reach the SDL through a relative path into a sibling checkout,
+which works on one machine and breaks in CI and on a fresh clone. A monorepo is the real fix.
+
+Until then `npm run typecheck` also runs `scripts/check-schema.mjs`, which compares the two
+field-for-field when both repos are checked out and skips when they are not. It is not
+codegen — it does not compare types — but it catches the drift that actually happens, which
+is a field renamed on one side only.
+
+## Auth
+
+Sign-in is a GraphQL mutation. The session is an opaque token in an httpOnly cookie, so **no
+token is ever handled in JavaScript**; the only thing the client keeps is the CSRF token it
+echoes in `X-CSRF-Token` on every request. There is no impersonation or account-switching
+anywhere — demoing goes through the real sign-in, which is why the seed prints a password.
 
 The seeded venue is arranged so every interesting state is visible on first load: Ben is
 exactly on his 25h cap, Friday is one Tech Support short with its headcount met, one swap is
-pending between Ana and Chloe, and one cover request is open from Eve.
-
-Reset it from **Dev tools** in the app while it's running, or `npm run db:reset` with the
-server stopped.
+pending between Ana and Chloe, and one cover request is open from Eve. Reset it with
+`make seed` in the service.
 
 ## Scripts
 
 | | |
 |---|---|
-| `npm run dev` | app + mock API |
-| `npm run test` | Vitest over the domain logic and the seed's invariants |
-| `npm run typecheck` | `tsc --noEmit` |
+| `npm run dev` | the app, with `/graphql` proxied to the service |
+| `npm run test` | Vitest over the date helpers that are left here |
+| `npm run typecheck` | `tsc --noEmit`, then the schema drift check |
 | `npm run build` | typecheck then production build |
-| `npm run smoke` | headless walk of every route, fails on console errors or a blank render |
-| `npm run db:reset` | delete `mock-db/` (reseeds on next start) |
+| `npm run smoke` | headless walk of every route against the live service |
+| `npm run check:schema` | compare `shared/schema.ts` against the service's SDL |
 
 `smoke` takes `--user ben` to walk as a staff member, `--dark`, `--mobile`, and `--shots` to
 write full-page PNGs to `.smoke/`.
 
 ## Tests
 
-The unit tests cover where the real risk sits — the pure domain functions, and the seed:
+The rules are tested in the service, where they now live — 666 tests including the seven
+acceptance journeys end to end. What is left here is the small amount of logic that is
+genuinely the client's:
 
-- `computeCoverage` — headcount short, role short while headcount is met
-- `weekKeyFor` / `computeWeeklyHours` — week boundary, overnight shifts counted against the
-  day they start, decimal hours exact
-- `checkHoursCap` — under, exactly on, and over the cap
-- `evaluateSwap` — valid same-week trade, same-day different-times trade, and every rejection:
-  different role, different length, double-booking, unavailability, past shift, and the
-  cross-week trade that would breach a cap
-- `buildSeed` — nobody over their cap, exactly one short day, both seeded requests actionable
+- `shared/dates.ts` — week boundaries, overnight-aware durations, formatting
+- `npm run smoke` — a headless walk of every route against the running service, signed in for
+  real. It fails on console errors, uncaught exceptions and failed requests, which is what
+  actually catches a blank screen: a typecheck and a build both pass happily while a component
+  throws on render. Run it as staff too — `npm run smoke -- --user ben` — since the manager
+  and staff paths diverge.
 
 ## Known limits
 
-- No real auth: sign-in is by email with no password, and there is a dev account switcher.
-- No mail: invites land in the Dev tools Outbox with a copyable link.
-- Notifications poll every 15s rather than using a socket.
+- Notifications poll every 15s. The service pushes them over a `notificationAdded`
+  subscription; moving to it is a change to `src/features/notifications/api.ts` alone.
+- An invite link cannot be recovered after it is issued — only its hash is stored — so the
+  team screen offers "resend and copy a new link" rather than a copy button.
 - One organisation per user.

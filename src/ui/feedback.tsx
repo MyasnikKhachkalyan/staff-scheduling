@@ -1,7 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority'
 import { AlertTriangle, CheckCircle2, Info, Loader2, OctagonAlert } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
-import type { DayCoverage } from '@shared/coverage'
+import type { Coverage } from '@shared/types'
 import { formatHours } from '@shared/shifts'
 import type { Role } from '@shared/types'
 import { cn } from '@/lib/cn'
@@ -133,7 +133,7 @@ export function CoverageMeter({
   compact,
   className,
 }: {
-  coverage: DayCoverage
+  coverage: Coverage
   roles: Role[]
   compact?: boolean
   className?: string

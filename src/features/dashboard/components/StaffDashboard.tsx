@@ -9,7 +9,6 @@ import {
   LogOut,
   Users,
 } from 'lucide-react'
-import { findUnavailability } from '@shared/availability'
 import {
   addDays,
   formatDateKeyLong,
@@ -18,7 +17,7 @@ import {
   startOfWeekKey,
   todayKey,
 } from '@shared/dates'
-import { deriveRoster, formatShiftLength } from '@shared/shifts'
+import { formatShiftLength } from '@shared/shifts'
 import { formatDayLabel, pluralise } from '@/lib/format'
 import { useSession } from '@/features/auth/api'
 import { checklistDayQuery } from '@/features/checklists/api'
@@ -43,9 +42,9 @@ export function StaffDashboard() {
   const today = todayKey()
   const thisWeek = startOfWeekKey(today, org.weekStartsOn)
 
-  const schedule = useQuery(scheduleQuery(org.id, thisWeek, addDays(thisWeek, 20)))
-  const swaps = useQuery(swapsQuery(org.id))
-  const checklists = useQuery(checklistDayQuery(org.id, today))
+  const schedule = useQuery(scheduleQuery(thisWeek, addDays(thisWeek, 20)))
+  const swaps = useQuery(swapsQuery())
+  const checklists = useQuery(checklistDayQuery(today))
 
   if (schedule.isLoading || !schedule.data) return <LoadingBlock />
 
@@ -53,7 +52,8 @@ export function StaffDashboard() {
   const memberById = new Map(data.members.map((member) => [member.id, member]))
   const roleById = new Map(data.roles.map((role) => [role.id, role]))
 
-  const mine = data.assignments
+  const everyShift = data.schedule.flatMap((day) => day.assignments)
+  const mine = everyShift
     .filter((assignment) => assignment.userId === user.id && assignment.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start))
   const next = mine[0]
@@ -66,23 +66,25 @@ export function StaffDashboard() {
     (swap) => swap.status === 'pending' && swap.fromUserId === user.id,
   )
 
-  const thisWeekHours = data.weeklyHours[thisWeek]?.[user.id] ?? 0
-  const nextWeekHours = data.weeklyHours[addDays(thisWeek, 7)]?.[user.id] ?? 0
+  // Hours come back per day, for the week that day belongs to.
+  const hoursOn = (weekStart: string) =>
+    data.schedule
+      .find((day) => day.date === weekStart)
+      ?.weeklyHours.find((entry) => entry.userId === user.id)?.hours ?? 0
+  const thisWeekHours = hoursOn(thisWeek)
+  const nextWeekHours = hoursOn(addDays(thisWeek, 7))
 
-  const conflicts = mine.filter((assignment) =>
-    findUnavailability(data.availability, user.id, assignment.date, assignment),
-  )
+  // The server decides what counts as a clash — part-day blocks only count when they
+  // actually overlap the shift, and that is not a rule worth having twice.
+  const conflicts = mine.filter((assignment) => assignment.unavailability)
 
-  const checklistItems = checklists.data?.instances.flatMap((instance) => instance.items) ?? []
+  const checklistItems =
+    checklists.data?.checklists.flatMap((instance) => instance.items) ?? []
   const checklistDone = checklistItems.filter((item) => item.status !== 'todo').length
 
-  const nextRoster = next
-    ? deriveRoster(data.assignments.filter((entry) => entry.date === next.date))
-    : undefined
+  const nextDay = next ? data.schedule.find((day) => day.date === next.date) : undefined
   const nextRole = next ? roleById.get(next.roleId) : undefined
-  const nextWith = next
-    ? data.assignments.filter((entry) => entry.date === next.date && entry.id !== next.id)
-    : []
+  const nextWith = nextDay?.assignments.filter((entry) => entry.id !== next?.id) ?? []
 
   return (
     <>
@@ -149,13 +151,13 @@ export function StaffDashboard() {
               <p className="mt-1 text-sm text-fg-muted">{formatDateKeyLong(next.date)}</p>
 
               <div className="mt-4 flex flex-wrap items-center gap-4">
-                {nextRoster?.opener?.id === next.id && (
+                {nextDay?.opener?.id === next.id && (
                   <span className="inline-flex items-center gap-1.5 text-xs text-fg-muted">
                     <LogIn className="size-3.5" />
                     You open up — the opening checklist is yours
                   </span>
                 )}
-                {nextRoster?.closer?.id === next.id && (
+                {nextDay?.closer?.id === next.id && (
                   <span className="inline-flex items-center gap-1.5 text-xs text-fg-muted">
                     <LogOut className="size-3.5" />
                     You lock up — the closing checklist is yours

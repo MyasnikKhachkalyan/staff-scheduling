@@ -4,9 +4,8 @@ import { Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { useState, type CSSProperties, type FormEvent } from 'react'
 import { SWATCHES } from '@shared/roles'
 import type { Role, SwatchName } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { cn } from '@/lib/cn'
-import { useSession } from '@/features/auth/api'
 import { membersQuery } from '@/features/team/api'
 import { rolesQuery, useCreateRole, useDeleteRole, useUpdateRole } from '@/features/settings/api'
 import { Section } from '@/layouts/PageHeader'
@@ -68,10 +67,9 @@ function SwatchPicker({
 }
 
 function RoleDialog({ role, trigger }: { role?: Role; trigger: React.ReactNode }) {
-  const { org } = useSession()
   const { toast } = useToast()
-  const create = useCreateRole(org.id)
-  const update = useUpdateRole()
+  const create = useCreateRole()
+  const update = useUpdateRole(role?.id ?? '')
   const mutation = role ? update : create
 
   const [open, setOpen] = useState(false)
@@ -79,7 +77,7 @@ function RoleDialog({ role, trigger }: { role?: Role; trigger: React.ReactNode }
   const [swatch, setSwatch] = useState<SwatchName>(role?.swatch ?? 'emerald')
   const [isManagerial, setIsManagerial] = useState(role?.isManagerial ?? false)
 
-  const error = mutation.error instanceof ApiError ? mutation.error : undefined
+  const error = mutation.error instanceof GraphQLError ? mutation.error : undefined
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
@@ -89,7 +87,7 @@ function RoleDialog({ role, trigger }: { role?: Role; trigger: React.ReactNode }
         setOpen(false)
       },
     }
-    if (role) update.mutate({ roleId: role.id, label, swatch, isManagerial }, done)
+    if (role) update.mutate({ label, swatch, isManagerial }, done)
     else create.mutate({ label, swatch, isManagerial }, done)
   }
 
@@ -158,16 +156,15 @@ function RoleDialog({ role, trigger }: { role?: Role; trigger: React.ReactNode }
 }
 
 function RoleSettingsPage() {
-  const { org } = useSession()
   const { toast } = useToast()
-  const roles = useQuery(rolesQuery(org.id))
-  const members = useQuery(membersQuery(org.id))
+  const roles = useQuery(rolesQuery())
+  const members = useQuery(membersQuery())
   const remove = useDeleteRole()
 
   if (roles.isLoading) return <LoadingBlock />
 
   const holdersOf = (roleId: string) =>
-    members.data?.filter((member) => member.roleIds.includes(roleId)) ?? []
+    members.data?.filter((member) => member.roles.some((held) => held.id === roleId)) ?? []
 
   return (
     <Section
@@ -231,7 +228,7 @@ function RoleSettingsPage() {
                       onError: (error) => {
                         toast({
                           title: 'Could not delete',
-                          description: error instanceof ApiError ? error.message : undefined,
+                          description: error instanceof GraphQLError ? error.message : undefined,
                           tone: 'danger',
                         })
                         resolve()

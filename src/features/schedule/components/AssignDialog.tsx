@@ -5,9 +5,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { durationHours, formatDateKeyLong } from '@shared/dates'
 import { formatHours } from '@shared/shifts'
 import type { Assignment, DateKey, ID, Role, ShiftTemplate, TimeKey, User } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { cn } from '@/lib/cn'
-import { useSession } from '@/features/auth/api'
 import {
   assignableQuery,
   useCreateAssignment,
@@ -56,9 +55,8 @@ export function AssignDialog({
   assignment,
   trigger,
 }: AssignDialogProps) {
-  const { org } = useSession()
   const { toast } = useToast()
-  const create = useCreateAssignment(org.id)
+  const create = useCreateAssignment()
   const update = useUpdateAssignment()
   const remove = useDeleteAssignment()
   const editing = Boolean(assignment)
@@ -81,28 +79,30 @@ export function AssignDialog({
   }, [open, assignment, roles, shiftTemplates])
 
   const assignable = useQuery(
-    assignableQuery(org.id, open ? { date, start, end, roleId, excludeAssignmentId: assignment?.id } : undefined),
+    assignableQuery(
+      open ? { date, start, end, roleId, excludeAssignmentId: assignment?.id } : undefined,
+    ),
   )
 
   const memberById = new Map(members.map((member) => [member.id, member]))
-  const selected = assignable.data?.find((entry) => entry.userId === userId)
+  const selected = assignable.data?.find((entry) => entry.user.id === userId)
   const mutation = editing ? update : create
-  const error = mutation.error instanceof ApiError ? mutation.error : undefined
+  const error = mutation.error instanceof GraphQLError ? mutation.error : undefined
 
   const items = (assignable.data ?? [])
     .map((entry) => {
-      const member = memberById.get(entry.userId)
+      const member = memberById.get(entry.user.id)
       if (!member) return null
-      const near = !entry.blocked && entry.hours.projected / entry.hours.max >= 0.9
+      const near = entry.eligible && entry.hours.projected / entry.hours.max >= 0.9
 
       return {
-        value: entry.userId,
+        value: entry.user.id,
         label: member.name,
         keywords: member.email,
-        disabled: Boolean(entry.blocked),
-        group: entry.blocked ? "Can't take this shift" : 'Available',
+        disabled: !entry.eligible,
+        group: entry.eligible ? 'Available' : "Can't take this shift",
         note:
-          entry.blocked?.message ??
+          entry.blockedMessage ??
           (entry.warnings.length > 0
             ? entry.warnings.map((warning) => warning.message).join(' · ')
             : undefined),
@@ -114,7 +114,7 @@ export function AssignDialog({
               <span
                 className={cn(
                   'block text-[11px] tabular-nums',
-                  entry.blocked ? 'text-danger' : near ? 'text-warning' : 'text-fg-muted',
+                  !entry.eligible ? 'text-danger' : near ? 'text-warning' : 'text-fg-muted',
                 )}
               >
                 {formatHours(entry.hours.current)} → {formatHours(entry.hours.projected)} of{' '}
@@ -147,7 +147,8 @@ export function AssignDialog({
       onError: (mutationError: unknown) =>
         toast({
           title: editing ? 'Could not update the shift' : 'Could not add the shift',
-          description: mutationError instanceof ApiError ? mutationError.message : undefined,
+          description:
+            mutationError instanceof GraphQLError ? mutationError.message : undefined,
           tone: 'danger' as const,
         }),
     }
@@ -156,7 +157,7 @@ export function AssignDialog({
     else create.mutate({ date, userId, roleId, start, end, note: note || undefined }, done)
   }
 
-  const blockedCount = assignable.data?.filter((entry) => entry.blocked).length ?? 0
+  const blockedCount = assignable.data?.filter((entry) => !entry.eligible).length ?? 0
 
   return (
     <Dialog
@@ -247,13 +248,13 @@ export function AssignDialog({
             </Alert>
           ))}
 
-          {selected?.blocked?.reason === 'hours_cap' && (
+          {selected?.blockedReason === 'hours_cap' && (
             <Alert
               tone="danger"
-              title={selected.blocked.message}
+              title={selected.blockedMessage ?? 'Over their weekly maximum'}
               actions={
                 <Button asChild size="sm" variant="secondary">
-                  <Link to="/app/team/$userId" params={{ userId: selected.userId }}>
+                  <Link to="/app/team/$userId" params={{ userId: selected.user.id }}>
                     Raise their cap
                   </Link>
                 </Button>
@@ -307,7 +308,7 @@ export function AssignDialog({
           <Button
             variant="primary"
             loading={mutation.isPending}
-            disabled={!userId || Boolean(selected?.blocked) || durationHours(start, end) === 0}
+            disabled={!userId || selected?.eligible === false || durationHours(start, end) === 0}
             onClick={submit}
           >
             {editing ? 'Save shift' : 'Add shift'}

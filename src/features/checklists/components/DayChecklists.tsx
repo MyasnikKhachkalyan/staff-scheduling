@@ -10,7 +10,7 @@ import type {
   ID,
   User,
 } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { cn } from '@/lib/cn'
 import { useSession } from '@/features/auth/api'
 import { membersQuery } from '@/features/team/api'
@@ -45,12 +45,11 @@ const SLOT_META: Record<ChecklistSlot, { label: string; icon: typeof Sun; hint: 
 }
 
 export function DayChecklists({ date }: { date: DateKey }) {
-  const { org } = useSession()
-  const { data, isLoading } = useChecklistDay(org.id, date)
+  const { data, isLoading } = useChecklistDay(date)
 
   if (isLoading) return <LoadingBlock />
 
-  if (!data || data.instances.length === 0) {
+  if (!data || data.checklists.length === 0) {
     return (
       <EmptyState
         icon={<ClipboardCheck />}
@@ -60,19 +59,22 @@ export function DayChecklists({ date }: { date: DateKey }) {
     )
   }
 
+  // Who was on that day, and who opened and closed it, come from the schedule: the roster
+  // is the authority on that, not the checklist.
+  const day = data.schedule[0]
+  const onShift = day?.assignments ?? []
+
   return (
     <div className="space-y-4">
-      {data.instances.map((instance) => (
+      {data.checklists.map((instance) => (
         <ChecklistCard
           key={instance.id}
           date={date}
           instance={instance}
-          members={data.assignments
-            .map((assignment) => assignment.userId)
-            .filter((id, index, all) => all.indexOf(id) === index)}
-          openerUserId={data.openerUserId}
-          closerUserId={data.closerUserId}
-          rosterLabel={data.assignments
+          members={[...new Set(onShift.map((assignment) => assignment.userId))]}
+          openerUserId={day?.opener?.userId}
+          closerUserId={day?.closer?.userId}
+          rosterLabel={onShift
             .map((assignment) => formatTimeRange(assignment.start, assignment.end))
             .join(', ')}
         />
@@ -125,12 +127,11 @@ function ChecklistCard({
       <ul className="divide-y divide-border px-4">
         {instance.items
           .slice()
-          .sort((a, b) => a.order - b.order)
+          .sort((a, b) => a.position - b.position)
           .map((item) => (
             <ChecklistRow
-              key={item.itemId}
+              key={item.id}
               date={date}
-              instanceId={instance.id}
               item={item}
               onShift={members}
               suggestedUserId={suggested}
@@ -143,20 +144,18 @@ function ChecklistCard({
 
 function ChecklistRow({
   date,
-  instanceId,
   item,
   onShift,
   suggestedUserId,
 }: {
   date: DateKey
-  instanceId: ID
   item: ChecklistItemState
   onShift: ID[]
   suggestedUserId?: ID
 }) {
-  const { org, user, roles } = useSession()
+  const { user, roles } = useSession()
   const { toast } = useToast()
-  const update = useUpdateChecklistItem(org.id, date)
+  const update = useUpdateChecklistItem(date)
   const [noteOpen, setNoteOpen] = useState(false)
   const [draftNote, setDraftNote] = useState(item.note ?? '')
 
@@ -166,18 +165,19 @@ function ChecklistRow({
     : undefined
 
   const canBeCredited = (candidate: User | undefined) =>
-    !item.requiredRoleId || Boolean(candidate?.roleIds.includes(item.requiredRoleId))
+    !item.requiredRoleId ||
+    Boolean(candidate?.roles.some((role) => role.id === item.requiredRoleId))
 
   const iQualify = canBeCredited(user)
 
   function setStatus(next: 'todo' | 'done', completedByUserId?: ID) {
     update.mutate(
-      { instanceId, itemId: item.itemId, status: next, completedByUserId },
+      { itemId: item.id, status: next, completedByUserId },
       {
         onError: (error) =>
           toast({
             title: 'Could not update that',
-            description: error instanceof ApiError ? error.message : undefined,
+            description: error instanceof GraphQLError ? error.message : undefined,
             tone: 'danger',
           }),
       },
@@ -269,11 +269,7 @@ function ChecklistRow({
                   size="sm"
                   variant="primary"
                   onClick={() => {
-                    update.mutate({
-                      instanceId,
-                      itemId: item.itemId,
-                      note: draftNote.trim() || null,
-                    })
+                    update.mutate({ itemId: item.id, note: draftNote.trim() || null })
                     setNoteOpen(false)
                   }}
                 >
@@ -307,8 +303,8 @@ function AttributionMenu({
   canBeCredited: (user: User | undefined) => boolean
   onPick: (userId: ID) => void
 }) {
-  const { org, user } = useSession()
-  const { data = [] } = useQuery(membersQuery(org.id))
+  const { user } = useSession()
+  const { data = [] } = useQuery(membersQuery())
 
   const credited = item.completedByUserId
     ? data.find((member) => member.id === item.completedByUserId)

@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useMemo, useState, type FormEvent } from 'react'
 import { WEEKDAY_LABELS } from '@shared/dates'
 import type { Weekday } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { useSession } from '@/features/auth/api'
 import { useUpdateOrg } from '@/features/settings/api'
 import { Section } from '@/layouts/PageHeader'
@@ -23,7 +23,7 @@ export const Route = createFileRoute('/app/settings/venue')({ component: VenueSe
 function VenueSettingsPage() {
   const { org } = useSession()
   const { toast } = useToast()
-  const update = useUpdateOrg(org.id)
+  const update = useUpdateOrg()
 
   const [name, setName] = useState(org.name)
   const [timezone, setTimezone] = useState(org.timezone)
@@ -36,7 +36,7 @@ function VenueSettingsPage() {
     return zones.map((zone) => ({ value: zone, label: zone.replaceAll('_', ' ') }))
   }, [org.timezone])
 
-  const error = update.error instanceof ApiError ? update.error : undefined
+  const error = update.error instanceof GraphQLError ? update.error : undefined
   const weekChanged = weekStartsOn !== org.weekStartsOn
 
   const onSubmit = (event: FormEvent) => {

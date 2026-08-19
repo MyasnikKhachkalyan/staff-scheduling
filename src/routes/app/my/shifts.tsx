@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { ArrowLeftRight, CalendarCheck, Handshake, LogIn, LogOut } from 'lucide-react'
 import { useState } from 'react'
-import { findUnavailability } from '@shared/availability'
 import {
   addDays,
   formatDateKeyLong,
@@ -11,7 +10,7 @@ import {
   startOfWeekKey,
   todayKey,
 } from '@shared/dates'
-import { deriveRoster, formatShiftLength } from '@shared/shifts'
+import { formatShiftLength } from '@shared/shifts'
 import type { Assignment } from '@shared/types'
 import { formatDayLabel } from '@/lib/format'
 import { cn } from '@/lib/cn'
@@ -44,7 +43,7 @@ function MyShiftsPage() {
   const [coverFor, setCoverFor] = useState<Assignment | null>(null)
 
   const schedule = useQuery(
-    scheduleQuery(org.id, addDays(today, -7), addDays(today, HORIZON_WEEKS * 7)),
+    scheduleQuery(addDays(today, -7), addDays(today, HORIZON_WEEKS * 7)),
   )
 
   if (schedule.isLoading || !schedule.data) {
@@ -56,7 +55,9 @@ function MyShiftsPage() {
   }
 
   const data = schedule.data
-  const mine = data.assignments
+  const dayByDate = new Map(data.schedule.map((day) => [day.date, day]))
+  const mine = data.schedule
+    .flatMap((day) => day.assignments)
     .filter((assignment) => assignment.userId === user.id)
     .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start))
 
@@ -65,8 +66,11 @@ function MyShiftsPage() {
   const roleById = new Map(data.roles.map((role) => [role.id, role]))
   const memberById = new Map(data.members.map((member) => [member.id, member]))
 
-  const thisWeekHours = data.weeklyHours[thisWeek]?.[user.id] ?? 0
-  const nextWeekHours = data.weeklyHours[addDays(thisWeek, 7)]?.[user.id] ?? 0
+  // Weekly hours ride on each day, for the week that day belongs to.
+  const hoursOn = (weekStart: string) =>
+    dayByDate.get(weekStart)?.weeklyHours.find((entry) => entry.userId === user.id)?.hours ?? 0
+  const thisWeekHours = hoursOn(thisWeek)
+  const nextWeekHours = hoursOn(addDays(thisWeek, 7))
 
   const pendingSwapIds = new Set(
     data.swaps.flatMap((swap) => [swap.fromAssignmentId, swap.toAssignmentId]),
@@ -124,18 +128,12 @@ function MyShiftsPage() {
           <div className="space-y-3">
             {upcoming.map((assignment) => {
               const role = roleById.get(assignment.roleId)
-              const dayAssignments = data.assignments.filter(
-                (entry) => entry.date === assignment.date,
-              )
-              const roster = deriveRoster(dayAssignments)
-              const isOpener = roster.opener?.id === assignment.id
-              const isCloser = roster.closer?.id === assignment.id
-              const blocked = findUnavailability(
-                data.availability,
-                user.id,
-                assignment.date,
-                assignment,
-              )
+              const day = dayByDate.get(assignment.date)
+              const dayAssignments = day?.assignments ?? []
+              const isOpener = day?.opener?.id === assignment.id
+              const isCloser = day?.closer?.id === assignment.id
+              // The server already decided whether this shift clashes with a block.
+              const blocked = assignment.unavailability
               const hasSwap = pendingSwapIds.has(assignment.id)
               const hasCover = openCoverIds.has(assignment.id)
               const others = dayAssignments.filter((entry) => entry.id !== assignment.id)

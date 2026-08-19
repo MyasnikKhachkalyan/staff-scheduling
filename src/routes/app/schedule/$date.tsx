@@ -2,9 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, LogIn, LogOut, Plus, Users } from 'lucide-react'
 import { useState } from 'react'
-import { describeShortfall } from '@shared/coverage'
 import { addDays, formatDateKeyLong, todayKey } from '@shared/dates'
-import { deriveRoster } from '@shared/shifts'
 import type { Assignment } from '@shared/types'
 import { formatDayLabel } from '@/lib/format'
 import { useSession } from '@/features/auth/api'
@@ -30,10 +28,10 @@ export const Route = createFileRoute('/app/schedule/$date')({ component: DayPage
 
 function DayPage() {
   const { date } = Route.useParams()
-  const { org, user, isManager } = useSession()
+  const { user, isManager } = useSession()
   const [selected, setSelected] = useState<Assignment | null>(null)
 
-  const schedule = useQuery(scheduleQuery(org.id, date, date))
+  const schedule = useQuery(scheduleQuery(date, date))
 
   if (schedule.isLoading || !schedule.data) {
     return (
@@ -44,8 +42,10 @@ function DayPage() {
   }
 
   const data = schedule.data
-  const coverage = data.coverage[0]
-  const roster = deriveRoster(data.assignments)
+  // One day was asked for, so one day comes back — with its coverage, opener and closer.
+  const day = data.schedule[0]
+  const coverage = day?.coverage
+  const assignments = day?.assignments ?? []
   const memberById = new Map(data.members.map((member) => [member.id, member]))
   const roleById = new Map(data.roles.map((role) => [role.id, role]))
   const swapAssignmentIds = new Set(
@@ -86,16 +86,16 @@ function DayPage() {
             <Badge tone={coverage?.status === 'short' ? 'warning' : 'success'}>
               {coverage?.total ?? 0} on · minimum {coverage?.minTotal ?? 0}
             </Badge>
-            {roster.opener && (
+            {day?.opener && (
               <span className="inline-flex items-center gap-1 text-xs text-fg-muted">
                 <LogIn className="size-3.5" />
-                {memberById.get(roster.opener.userId)?.name} opens
+                {memberById.get(day.opener.userId)?.name} opens
               </span>
             )}
-            {roster.closer && (
+            {day?.closer && (
               <span className="inline-flex items-center gap-1 text-xs text-fg-muted">
                 <LogOut className="size-3.5" />
-                {memberById.get(roster.closer.userId)?.name} locks up
+                {memberById.get(day.closer.userId)?.name} locks up
               </span>
             )}
           </>
@@ -120,7 +120,7 @@ function DayPage() {
 
       {coverage && coverage.status === 'short' && (
         <Alert tone="warning" title="This day is below its minimum">
-          {describeShortfall(coverage, data.roles).join(' · ')}.{' '}
+          {(day?.shortfallReasons ?? []).join(' · ')}.{' '}
           {isManager
             ? 'Add someone with headroom, or lower the minimum for this date.'
             : 'A manager has been notified.'}
@@ -130,7 +130,7 @@ function DayPage() {
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
         <div className="space-y-6">
           <Section title="On shift">
-            {roster.sorted.length === 0 ? (
+            {assignments.length === 0 ? (
               <EmptyState
                 icon={<Users />}
                 title="Nobody is on"
@@ -142,14 +142,14 @@ function DayPage() {
               />
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
-                {roster.sorted.map((assignment) => (
+                {assignments.map((assignment) => (
                   <ShiftCard
                     key={assignment.id}
                     assignment={assignment}
                     member={memberById.get(assignment.userId)}
                     role={roleById.get(assignment.roleId)}
-                    isOpener={roster.opener?.id === assignment.id}
-                    isCloser={roster.closer?.id === assignment.id}
+                    isOpener={day?.opener?.id === assignment.id}
+                    isCloser={day?.closer?.id === assignment.id}
                     isMine={assignment.userId === user.id}
                     hasPendingSwap={swapAssignmentIds.has(assignment.id)}
                     hasOpenCover={coverAssignmentIds.has(assignment.id)}
@@ -170,20 +170,24 @@ function DayPage() {
               Cover
             </p>
             {coverage && <CoverageMeter coverage={coverage} roles={data.roles} />}
-            {coverage?.rule.source === 'date' && (
+            {/* Whether this date overrides its weekday default is a lookup on the rules the
+                board already carries, not a re-derivation of the coverage rule. */}
+            {data.staffingRules.some(
+              (rule) => rule.scope === 'date' && rule.date === date,
+            ) && (
               <p className="mt-3 border-t border-border pt-2 text-[11px] text-fg-muted">
                 This date has its own minimum, set as a one-off.
               </p>
             )}
           </Card>
 
-          {roster.sorted.length > 0 && (
+          {assignments.length > 0 && (
             <Card className="p-4">
               <p className="mb-2 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">
                 Who's in
               </p>
               <div className="space-y-2">
-                {roster.sorted.map((assignment) => {
+                {assignments.map((assignment) => {
                   const member = memberById.get(assignment.userId)
                   return (
                     <div key={assignment.id} className="flex items-center gap-2">

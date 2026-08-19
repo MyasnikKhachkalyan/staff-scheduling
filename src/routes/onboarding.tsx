@@ -3,7 +3,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { WEEKDAY_LABELS } from '@shared/dates'
 import { DEFAULT_ROLES, DEFAULT_SHIFT_TEMPLATES } from '@shared/roles'
 import type { Weekday } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { useCreateOrg } from '@/features/auth/api'
 import { AuthLayout } from '@/layouts/AuthLayout'
 import { Button, Combobox, Field, Input, RoleChip, SimpleSelect, useToast } from '@/ui'
@@ -23,6 +23,7 @@ function OnboardingPage() {
   const [name, setName] = useState('')
   const [managerName, setManagerName] = useState('')
   const [managerEmail, setManagerEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [timezone, setTimezone] = useState(
     () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/London',
   )
@@ -34,12 +35,20 @@ function OnboardingPage() {
     [],
   )
 
-  const error = createOrg.error instanceof ApiError ? createOrg.error : undefined
+  const error = createOrg.error instanceof GraphQLError ? createOrg.error : undefined
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     createOrg.mutate(
-      { name, managerName, managerEmail, timezone, weekStartsOn, defaultMaxWeeklyHours },
+      {
+        name,
+        managerName,
+        managerEmail,
+        password,
+        timezone,
+        weekStartsOn,
+        defaultMaxWeeklyHours,
+      },
       {
         onSuccess: () => {
           toast({
@@ -134,6 +143,21 @@ function OnboardingPage() {
               autoComplete="email"
               value={managerEmail}
               onChange={(event) => setManagerEmail(event.target.value)}
+            />
+          </Field>
+          <Field
+            label="Choose a password"
+            required
+            error={error?.fields?.password}
+            hint="At least 8 characters. You'll sign in with this and your email."
+          >
+            <Input
+              required
+              type="password"
+              minLength={8}
+              autoComplete="new-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
             />
           </Field>
         </div>

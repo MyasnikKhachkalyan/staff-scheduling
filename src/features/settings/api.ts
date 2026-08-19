@@ -17,91 +17,309 @@ import type {
   StaffingRule,
   Weekday,
 } from '@shared/types'
-import { del, get, patch, post, put } from '@/lib/api-client'
+import { gql, request, unwrap } from '@/lib/graphql'
 import { invalidateSettings } from '@/lib/invalidate'
 
-export const rolesQuery = (orgId: ID) =>
+const ROLE_FIELDS = gql`id label swatch isManagerial position`
+const TEMPLATE_FIELDS = gql`id label start end position hours`
+const RULE_FIELDS = gql`id scope weekday date minTotal minByRole { roleId minCount }`
+const CHECKLIST_TEMPLATE_FIELDS = gql`
+  id name slot weekdays active position
+  items { id label description requiredRoleId position }
+`
+
+export const rolesQuery = () =>
   queryOptions({
-    queryKey: ['roles', orgId],
-    queryFn: () => get<Role[]>(`/orgs/${orgId}/roles`),
+    queryKey: ['roles'],
+    queryFn: async () =>
+      (await request<{ roles: Role[] }>(gql`query { roles { ${ROLE_FIELDS} } }`)).roles,
   })
 
-export const shiftTemplatesQuery = (orgId: ID) =>
+export const shiftTemplatesQuery = () =>
   queryOptions({
-    queryKey: ['shift-templates', orgId],
-    queryFn: () => get<ShiftTemplate[]>(`/orgs/${orgId}/shift-templates`),
+    queryKey: ['shift-templates'],
+    queryFn: async () =>
+      (
+        await request<{ shiftTemplates: ShiftTemplate[] }>(
+          gql`query { shiftTemplates { ${TEMPLATE_FIELDS} } }`,
+        )
+      ).shiftTemplates,
   })
 
-export const staffingRulesQuery = (orgId: ID) =>
+export const staffingRulesQuery = () =>
   queryOptions({
-    queryKey: ['staffing-rules', orgId],
-    queryFn: () => get<StaffingRule[]>(`/orgs/${orgId}/staffing-rules`),
+    queryKey: ['staffing-rules'],
+    queryFn: async () =>
+      (
+        await request<{ staffingRules: StaffingRule[] }>(
+          gql`query { staffingRules { ${RULE_FIELDS} } }`,
+        )
+      ).staffingRules,
   })
 
-export const checklistTemplatesQuery = (orgId: ID) =>
+export const checklistTemplatesQuery = () =>
   queryOptions({
-    queryKey: ['checklist-templates', orgId],
-    queryFn: () => get<ChecklistTemplate[]>(`/orgs/${orgId}/checklist-templates`),
+    queryKey: ['checklist-templates'],
+    queryFn: async () =>
+      (
+        await request<{ checklistTemplates: ChecklistTemplate[] }>(
+          gql`query { checklistTemplates { ${CHECKLIST_TEMPLATE_FIELDS} } }`,
+        )
+      ).checklistTemplates,
   })
 
-export const useRoles = (orgId: ID) => useQuery(rolesQuery(orgId))
-export const useShiftTemplates = (orgId: ID) => useQuery(shiftTemplatesQuery(orgId))
-export const useStaffingRules = (orgId: ID) => useQuery(staffingRulesQuery(orgId))
-export const useChecklistTemplates = (orgId: ID) => useQuery(checklistTemplatesQuery(orgId))
+export function useRoles() {
+  return useQuery(rolesQuery())
+}
 
 function useSettingsMutation<TInput, TResult>(fn: (input: TInput) => Promise<TResult>) {
   const queryClient = useQueryClient()
   return useMutation({ mutationFn: fn, onSuccess: () => invalidateSettings(queryClient) })
 }
 
-export const useUpdateOrg = (orgId: ID) =>
-  useSettingsMutation((input: UpdateOrgInput) => patch<Org>(`/orgs/${orgId}`, input))
+// ── the venue ──────────────────────────────────────────────────────────────────────────
 
-export const useCreateRole = (orgId: ID) =>
-  useSettingsMutation((input: CreateRoleInput) => post<Role>(`/orgs/${orgId}/roles`, input))
+const UPDATE_ORG = gql`
+  mutation Venue($name: String, $timezone: String, $weekStartsOn: Int, $hours: Float) {
+    updateOrganisation(
+      name: $name, timezone: $timezone, weekStartsOn: $weekStartsOn, defaultMaxWeeklyHours: $hours
+    ) {
+      __typename
+      ... on Organisation { id name timezone weekStartsOn defaultMaxWeeklyHours }
+      ... on MutationError { code message }
+    }
+  }
+`
 
-export const useUpdateRole = () =>
-  useSettingsMutation(({ roleId, ...input }: UpdateRoleInput & { roleId: ID }) =>
-    patch<Role>(`/roles/${roleId}`, input),
-  )
+export const useUpdateOrg = () =>
+  useSettingsMutation(async (input: UpdateOrgInput) => {
+    const data = await request<{ updateOrganisation: unknown }>(UPDATE_ORG, {
+      name: input.name ?? null,
+      timezone: input.timezone ?? null,
+      weekStartsOn: input.weekStartsOn ?? null,
+      hours: input.defaultMaxWeeklyHours ?? null,
+    })
+    return unwrap<Org>(data.updateOrganisation, 'Organisation')
+  })
+
+// ── roles ──────────────────────────────────────────────────────────────────────────────
+
+const ROLE_RESULT = gql`
+  __typename
+  ... on Role { ${ROLE_FIELDS} }
+  ... on ValidationError { code message fields { field message } }
+  ... on MutationError { code message }
+`
+
+export const useCreateRole = () =>
+  useSettingsMutation(async (input: CreateRoleInput) => {
+    const data = await request<{ createRole: unknown }>(
+      gql`
+        mutation Add($label: String!, $swatch: String, $managerial: Boolean) {
+          createRole(label: $label, swatch: $swatch, isManagerial: $managerial) { ${ROLE_RESULT} }
+        }
+      `,
+      { label: input.label, swatch: input.swatch, managerial: input.isManagerial },
+    )
+    return unwrap<Role>(data.createRole, 'Role')
+  })
+
+export const useUpdateRole = (roleId: ID) =>
+  useSettingsMutation(async (input: UpdateRoleInput) => {
+    const data = await request<{ updateRole: unknown }>(
+      gql`
+        mutation Edit($id: UUID!, $label: String, $swatch: String, $managerial: Boolean) {
+          updateRole(roleId: $id, label: $label, swatch: $swatch, isManagerial: $managerial) {
+            ${ROLE_RESULT}
+          }
+        }
+      `,
+      {
+        id: roleId,
+        label: input.label ?? null,
+        swatch: input.swatch ?? null,
+        managerial: input.isManagerial ?? null,
+      },
+    )
+    return unwrap<Role>(data.updateRole, 'Role')
+  })
+
+/*
+  Deletion is refused while anyone holds the role or any shift uses it, and the refusal
+  names them — so this throws a `GraphQLError` the dialog shows rather than a bare failure.
+*/
+const DELETED = gql`
+  __typename
+  ... on Deleted { id }
+  ... on Conflict { code message }
+  ... on MutationError { code message }
+`
 
 export const useDeleteRole = () =>
-  useSettingsMutation((roleId: ID) => del<{ ok: true }>(`/roles/${roleId}`))
+  useSettingsMutation(async (roleId: ID) => {
+    const data = await request<{ deleteRole: unknown }>(
+      gql`mutation Remove($id: UUID!) { deleteRole(roleId: $id) { ${DELETED} } }`,
+      { id: roleId },
+    )
+    return unwrap<{ id: ID }>(data.deleteRole, 'Deleted')
+  })
 
-export const useCreateShiftTemplate = (orgId: ID) =>
-  useSettingsMutation((input: ShiftTemplateInput) =>
-    post<ShiftTemplate>(`/orgs/${orgId}/shift-templates`, input),
-  )
+// ── shift templates ────────────────────────────────────────────────────────────────────
 
-export const useUpdateShiftTemplate = () =>
-  useSettingsMutation(({ templateId, ...input }: ShiftTemplateInput & { templateId: ID }) =>
-    patch<ShiftTemplate>(`/shift-templates/${templateId}`, input),
-  )
+const TEMPLATE_RESULT = gql`
+  __typename
+  ... on ShiftTemplate { ${TEMPLATE_FIELDS} }
+  ... on ValidationError { code message fields { field message } }
+  ... on MutationError { code message }
+`
+
+export const useCreateShiftTemplate = () =>
+  useSettingsMutation(async (input: ShiftTemplateInput) => {
+    const data = await request<{ createShiftTemplate: unknown }>(
+      gql`
+        mutation Add($label: String!, $start: Time!, $end: Time!) {
+          createShiftTemplate(label: $label, start: $start, end: $end) { ${TEMPLATE_RESULT} }
+        }
+      `,
+      input,
+    )
+    return unwrap<ShiftTemplate>(data.createShiftTemplate, 'ShiftTemplate')
+  })
+
+export const useUpdateShiftTemplate = (templateId: ID) =>
+  useSettingsMutation(async (input: ShiftTemplateInput) => {
+    const data = await request<{ updateShiftTemplate: unknown }>(
+      gql`
+        mutation Edit($id: UUID!, $label: String!, $start: Time!, $end: Time!) {
+          updateShiftTemplate(templateId: $id, label: $label, start: $start, end: $end) {
+            ${TEMPLATE_RESULT}
+          }
+        }
+      `,
+      { id: templateId, ...input },
+    )
+    return unwrap<ShiftTemplate>(data.updateShiftTemplate, 'ShiftTemplate')
+  })
 
 export const useDeleteShiftTemplate = () =>
-  useSettingsMutation((templateId: ID) => del<{ ok: true }>(`/shift-templates/${templateId}`))
+  useSettingsMutation(async (templateId: ID) => {
+    const data = await request<{ deleteShiftTemplate: unknown }>(
+      gql`mutation Remove($id: UUID!) { deleteShiftTemplate(templateId: $id) { ${DELETED} } }`,
+      { id: templateId },
+    )
+    return unwrap<{ id: ID }>(data.deleteShiftTemplate, 'Deleted')
+  })
 
-export const useSaveWeekdayRule = (orgId: ID) =>
-  useSettingsMutation(({ weekday, ...input }: StaffingRuleInput & { weekday: Weekday }) =>
-    put<StaffingRule>(`/orgs/${orgId}/staffing-rules/weekday/${weekday}`, input),
-  )
+// ── staffing ───────────────────────────────────────────────────────────────────────────
 
-export const useSaveDateRule = (orgId: ID) =>
-  useSettingsMutation(({ date, ...input }: StaffingRuleInput & { date: DateKey }) =>
-    put<StaffingRule>(`/orgs/${orgId}/staffing-rules/date/${date}`, input),
-  )
+const RULE_RESULT = gql`
+  __typename
+  ... on StaffingRule { ${RULE_FIELDS} }
+  ... on ValidationError { code message fields { field message } }
+  ... on MutationError { code message }
+`
 
-export const useClearDateRule = (orgId: ID) =>
-  useSettingsMutation((date: DateKey) =>
-    del<{ ok: true }>(`/orgs/${orgId}/staffing-rules/date/${date}`),
-  )
+/** The service takes a list; the screens keep a map, which is the shape a form wants. */
+const toMinimums = (minByRole: Record<ID, number>) =>
+  Object.entries(minByRole).map(([roleId, minCount]) => ({ roleId, minCount }))
 
-export const useSaveChecklistTemplate = (orgId: ID) =>
-  useSettingsMutation(({ templateId, ...input }: ChecklistTemplateInput & { templateId?: ID }) =>
-    templateId
-      ? patch<ChecklistTemplate>(`/checklist-templates/${templateId}`, input)
-      : post<ChecklistTemplate>(`/orgs/${orgId}/checklist-templates`, input),
-  )
+export const useSaveWeekdayRule = (weekday: Weekday) =>
+  useSettingsMutation(async (input: StaffingRuleInput) => {
+    const data = await request<{ setWeekdayStaffing: unknown }>(
+      gql`
+        mutation Weekday($weekday: Int!, $minTotal: Int!, $byRole: [RoleMinimumInput!]) {
+          setWeekdayStaffing(weekday: $weekday, minTotal: $minTotal, minByRole: $byRole) {
+            ${RULE_RESULT}
+          }
+        }
+      `,
+      { weekday, minTotal: input.minTotal, byRole: toMinimums(input.minByRole) },
+    )
+    return unwrap<StaffingRule>(data.setWeekdayStaffing, 'StaffingRule')
+  })
+
+export const useSaveDateRule = (date: DateKey) =>
+  useSettingsMutation(async (input: StaffingRuleInput) => {
+    const data = await request<{ setDateStaffing: unknown }>(
+      gql`
+        mutation DateRule($date: Date!, $minTotal: Int!, $byRole: [RoleMinimumInput!]) {
+          setDateStaffing(date: $date, minTotal: $minTotal, minByRole: $byRole) { ${RULE_RESULT} }
+        }
+      `,
+      { date, minTotal: input.minTotal, byRole: toMinimums(input.minByRole) },
+    )
+    return unwrap<StaffingRule>(data.setDateStaffing, 'StaffingRule')
+  })
+
+/** Removing the override falls the date back to its weekday default. */
+export const useClearDateRule = () =>
+  useSettingsMutation(async (date: DateKey) => {
+    const data = await request<{ clearDateStaffing: unknown }>(
+      gql`mutation Clear($date: Date!) { clearDateStaffing(date: $date) { ${DELETED} } }`,
+      { date },
+    )
+    return unwrap<{ id: ID }>(data.clearDateStaffing, 'Deleted')
+  })
+
+// ── checklist templates ────────────────────────────────────────────────────────────────
+
+const CHECKLIST_RESULT = gql`
+  __typename
+  ... on ChecklistTemplate { ${CHECKLIST_TEMPLATE_FIELDS} }
+  ... on ValidationError { code message fields { field message } }
+  ... on MutationError { code message }
+`
+
+export const useSaveChecklistTemplate = (templateId?: ID) =>
+  useSettingsMutation(async (input: ChecklistTemplateInput) => {
+    const payload = {
+      name: input.name,
+      slot: input.slot,
+      weekdays: input.weekdays,
+      active: input.active,
+      items: input.items.map((item) => ({
+        label: item.label,
+        description: item.description ?? null,
+        requiredRoleId: item.requiredRoleId ?? null,
+      })),
+    }
+
+    if (templateId) {
+      const data = await request<{ updateChecklistTemplate: unknown }>(
+        gql`
+          mutation Edit($id: UUID!, $input: ChecklistTemplateInput!) {
+            updateChecklistTemplate(templateId: $id, input: $input) { ${CHECKLIST_RESULT} }
+          }
+        `,
+        { id: templateId, input: payload },
+      )
+      return unwrap<ChecklistTemplate>(data.updateChecklistTemplate, 'ChecklistTemplate')
+    }
+
+    const data = await request<{ createChecklistTemplate: unknown }>(
+      gql`
+        mutation Add($input: ChecklistTemplateInput!) {
+          createChecklistTemplate(input: $input) { ${CHECKLIST_RESULT} }
+        }
+      `,
+      { input: payload },
+    )
+    return unwrap<ChecklistTemplate>(data.createChecklistTemplate, 'ChecklistTemplate')
+  })
 
 export const useDeleteChecklistTemplate = () =>
-  useSettingsMutation((templateId: ID) => del<{ ok: true }>(`/checklist-templates/${templateId}`))
+  useSettingsMutation(async (templateId: ID) => {
+    const data = await request<{ deleteChecklistTemplate: unknown }>(
+      gql`
+        mutation Remove($id: UUID!) {
+          deleteChecklistTemplate(templateId: $id) {
+            __typename
+            ... on DeletedChecklistTemplate { id }
+            ... on MutationError { code message }
+          }
+        }
+      `,
+      { id: templateId },
+    )
+    return unwrap<{ id: ID }>(data.deleteChecklistTemplate, 'DeletedChecklistTemplate')
+  })

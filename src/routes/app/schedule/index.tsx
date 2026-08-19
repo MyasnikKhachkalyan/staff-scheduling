@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, CopyPlus, Eraser } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { computeCoverage } from '@shared/coverage'
 import {
   addDays,
   formatWeekRange,
@@ -12,7 +11,7 @@ import {
   todayKey,
 } from '@shared/dates'
 import type { Assignment, DateKey } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { cn } from '@/lib/cn'
 import { pluralise } from '@/lib/format'
 import { useSession } from '@/features/auth/api'
@@ -59,8 +58,8 @@ function SchedulePage() {
     return { from: gridStart, to: addDays(gridStart, 41) }
   }, [view, weekStart, month, org.weekStartsOn])
 
-  const schedule = useQuery(scheduleQuery(org.id, range.from, range.to))
-  const bulk = useBulkAssignments(org.id)
+  const schedule = useQuery(scheduleQuery(range.from, range.to))
+  const bulk = useBulkAssignments()
 
   if (schedule.isLoading || !schedule.data) {
     return (
@@ -71,8 +70,13 @@ function SchedulePage() {
   }
 
   const data = schedule.data
-  const weekHours = data.weeklyHours[weekStart] ?? {}
-  const shortDays = data.coverage.filter((day) => day.status === 'short')
+  const weekHours = new Map(
+    (data.schedule.find((day) => day.date === weekStart)?.weeklyHours ?? []).map((entry) => [
+      entry.userId,
+      entry.hours,
+    ]),
+  )
+  const shortDays = data.schedule.filter((day) => day.coverage.status === 'short')
   const isCurrentWeek = weekStart === startOfWeekKey(today, org.weekStartsOn)
 
   return (
@@ -151,7 +155,7 @@ function SchedulePage() {
                         onError: (error) =>
                           toast({
                             title: 'Could not copy the week',
-                            description: error instanceof ApiError ? error.message : undefined,
+                            description: error instanceof GraphQLError ? error.message : undefined,
                             tone: 'danger',
                           }),
                       },
@@ -197,16 +201,16 @@ function SchedulePage() {
           tone="warning"
           title={`${pluralise(shortDays.length, 'day')} below the minimum this week`}
         >
+          {/* The server phrases the shortfall — "1 short of 2 Tech Support" — so this only
+              has to say which day. */}
           {shortDays
             .map((day) => {
-              const missing = day.byRole.filter((role) => role.short > 0)
-              const roleNames = missing
-                .map((role) => {
-                  const definition = data.roles.find((entry) => entry.id === role.roleId)
-                  return `${role.short} ${definition?.label ?? 'staff'}`
-                })
-                .join(', ')
-              return `${parseDateKey(day.date).toLocaleDateString('en-GB', { weekday: 'short' })}: ${roleNames || `${day.shortTotal} short`}`
+              const weekday = parseDateKey(day.date).toLocaleDateString('en-GB', {
+                weekday: 'short',
+              })
+              const reasons =
+                day.shortfallReasons.join(', ') || `${day.coverage.shortTotal} short`
+              return `${weekday}: ${reasons}`
             })
             .join(' · ')}
         </Alert>
@@ -222,7 +226,7 @@ function SchedulePage() {
               {data.members
                 .filter((member) => member.status === 'active')
                 .map((member) => {
-                  const hours = weekHours[member.id] ?? 0
+                  const hours = weekHours.get(member.id) ?? 0
                   const atCap = hours >= member.maxWeeklyHours
                   return (
                     <Link
@@ -299,7 +303,7 @@ function MonthOverview({
   onSelectDate: (date: DateKey) => void
 }) {
   const { org } = useSession()
-  const coverageByDate = new Map(schedule.coverage.map((day) => [day.date, day]))
+  const dayByDate = new Map(schedule.schedule.map((day) => [day.date, day]))
 
   return (
     <div className="flex flex-col items-center gap-4">
@@ -310,10 +314,11 @@ function MonthOverview({
         weekStartsOn={org.weekStartsOn}
         onSelect={onSelectDate}
         renderMarker={(date) => {
-          const coverage =
-            coverageByDate.get(date) ??
-            computeCoverage(date, schedule.assignments, schedule.staffingRules, schedule.roles)
-          if (coverage.total === 0 && coverage.minTotal === 0) return null
+          // The query already spans the whole month grid, so every visible date has a
+          // server-computed coverage; a date without one is outside the range and gets no
+          // marker rather than a guess.
+          const coverage = dayByDate.get(date)?.coverage
+          if (!coverage || (coverage.total === 0 && coverage.minTotal === 0)) return null
           return (
             <span
               className={cn(

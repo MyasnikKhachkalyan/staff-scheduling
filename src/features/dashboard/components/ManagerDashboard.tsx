@@ -9,8 +9,6 @@ import {
   UserRoundX,
   Users,
 } from 'lucide-react'
-import { findUnavailability } from '@shared/availability'
-import { describeShortfall } from '@shared/coverage'
 import {
   addDays,
   formatDateKeyShort,
@@ -21,8 +19,8 @@ import {
   WEEKDAY_SHORT,
   parseDateKey,
 } from '@shared/dates'
-import { deriveRoster, formatHours } from '@shared/shifts'
-import type { SchedulePayload } from '@shared/api'
+import { formatHours } from '@shared/shifts'
+import type { User } from '@shared/types'
 import { cn } from '@/lib/cn'
 import { pluralise } from '@/lib/format'
 import { useSession } from '@/features/auth/api'
@@ -50,10 +48,10 @@ export function ManagerDashboard() {
   const today = todayKey()
   const thisWeek = startOfWeekKey(today, org.weekStartsOn)
 
-  const schedule = useQuery(scheduleQuery(org.id, thisWeek, addDays(thisWeek, 13)))
-  const covers = useQuery(coverRequestsQuery(org.id))
-  const swaps = useQuery(swapsQuery(org.id))
-  const checklists = useQuery(checklistDayQuery(org.id, today))
+  const schedule = useQuery(scheduleQuery(thisWeek, addDays(thisWeek, 13)))
+  const covers = useQuery(coverRequestsQuery())
+  const swaps = useQuery(swapsQuery())
+  const checklists = useQuery(checklistDayQuery(today))
 
   if (schedule.isLoading || !schedule.data) return <LoadingBlock />
 
@@ -62,36 +60,31 @@ export function ManagerDashboard() {
   const roleById = new Map(data.roles.map((role) => [role.id, role]))
 
   const weekDates = weekDateKeys(thisWeek)
-  const weekCoverage = data.coverage.filter((day) => weekDates.includes(day.date))
-  const shortDays = weekCoverage.filter((day) => day.status === 'short')
-  const todayCoverage = data.coverage.find((day) => day.date === today)
-  const todayAssignments = data.assignments.filter((assignment) => assignment.date === today)
-  const roster = deriveRoster(todayAssignments)
+  const week = data.schedule.filter((day) => weekDates.includes(day.date))
+  const shortDays = week.filter((day) => day.coverage.status === 'short')
+  const todayOnBoard = data.schedule.find((day) => day.date === today)
 
   const openCovers = (covers.data ?? []).filter((request) => request.status === 'open')
   const pendingSwaps = (swaps.data ?? []).filter((swap) => swap.status === 'pending')
 
-  const weekHours = data.weeklyHours[thisWeek] ?? {}
+  // Hours arrive per day for the week that day sits in, so any day of this week answers it.
+  const weekHours = new Map(
+    (week[0]?.weeklyHours ?? []).map((entry) => [entry.userId, entry.hours]),
+  )
   const atCap = data.members.filter(
-    (member) => member.status === 'active' && (weekHours[member.id] ?? 0) >= member.maxWeeklyHours,
+    (member) =>
+      member.status === 'active' && (weekHours.get(member.id) ?? 0) >= member.maxWeeklyHours,
   )
 
   // Someone rostered on a day they've blocked out — a problem the schedule can surface but
-  // only a person can resolve.
-  const conflicts = data.assignments
-    .filter((assignment) => assignment.date > today)
-    .map((assignment) => ({
-      assignment,
-      block: findUnavailability(
-        data.availability,
-        assignment.userId,
-        assignment.date,
-        assignment,
-      ),
-    }))
-    .filter((entry) => entry.block)
+  // only a person can resolve. The server decides what counts as a clash; this only reads it.
+  const conflicts = data.schedule
+    .filter((day) => day.date > today)
+    .flatMap((day) => day.assignments)
+    .filter((assignment) => assignment.unavailability)
 
-  const checklistItems = checklists.data?.instances.flatMap((instance) => instance.items) ?? []
+  const checklistItems =
+    checklists.data?.checklists.flatMap((instance) => instance.items) ?? []
   const checklistDone = checklistItems.filter((item) => item.status !== 'todo').length
 
   return (
@@ -110,9 +103,9 @@ export function ManagerDashboard() {
         <Stat
           label="On today"
           icon={<Users className="size-3.5" />}
-          value={todayCoverage?.total ?? 0}
-          tone={todayCoverage?.status === 'short' ? 'warning' : 'neutral'}
-          hint={`Minimum ${todayCoverage?.minTotal ?? 0}`}
+          value={todayOnBoard?.coverage.total ?? 0}
+          tone={todayOnBoard?.coverage.status === 'short' ? 'warning' : 'neutral'}
+          hint={`Minimum ${todayOnBoard?.coverage.minTotal ?? 0}`}
         />
         <Stat
           label="Short days this week"
@@ -164,14 +157,14 @@ export function ManagerDashboard() {
         }
       >
         <div className="grid gap-2 sm:grid-cols-4 lg:grid-cols-7">
-          {weekCoverage.map((day) => (
+          {week.map((day) => (
             <Link
               key={day.date}
               to="/app/schedule/$date"
               params={{ date: day.date }}
               className={cn(
                 'rounded-card border bg-surface p-3 transition-colors hover:border-border-strong',
-                day.status === 'short' ? 'border-warning/40' : 'border-border',
+                day.coverage.status === 'short' ? 'border-warning/40' : 'border-border',
                 day.date === today && 'ring-1 ring-primary',
               )}
             >
@@ -188,7 +181,7 @@ export function ManagerDashboard() {
                   {parseDateKey(day.date).getDate()}
                 </span>
               </div>
-              <CoverageMeter coverage={day} roles={data.roles} compact />
+              <CoverageMeter coverage={day.coverage} roles={data.roles} compact />
             </Link>
           ))}
         </div>
@@ -196,11 +189,11 @@ export function ManagerDashboard() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Section title="On today">
-          {roster.sorted.length === 0 ? (
+          {(todayOnBoard?.assignments.length ?? 0) === 0 ? (
             <EmptyState icon={<Users />} title="Nobody is scheduled today" />
           ) : (
             <Card className="divide-y divide-border">
-              {roster.sorted.map((assignment) => {
+              {(todayOnBoard?.assignments ?? []).map((assignment) => {
                 const member = memberById.get(assignment.userId)
                 const role = roleById.get(assignment.roleId)
                 return (
@@ -215,8 +208,12 @@ export function ManagerDashboard() {
                       </span>
                     </span>
                     {role && <RoleChip label={role.label} swatch={role.swatch} size="sm" />}
-                    {roster.opener?.id === assignment.id && <Badge size="sm" tone="info">Opens</Badge>}
-                    {roster.closer?.id === assignment.id && <Badge size="sm" tone="info">Closes</Badge>}
+                    {todayOnBoard?.opener?.id === assignment.id && (
+                      <Badge size="sm" tone="info">Opens</Badge>
+                    )}
+                    {todayOnBoard?.closer?.id === assignment.id && (
+                      <Badge size="sm" tone="info">Closes</Badge>
+                    )}
                   </div>
                 )
               })}
@@ -242,8 +239,8 @@ export function ManagerDashboard() {
                     {checklistDone} of {checklistItems.length} done
                   </span>
                   <span className="text-xs text-fg-muted">
-                    {checklists.data?.instances.length} list
-                    {checklists.data?.instances.length === 1 ? '' : 's'}
+                    {checklists.data?.checklists.length} list
+                    {checklists.data?.checklists.length === 1 ? '' : 's'}
                   </span>
                 </div>
                 <Progress
@@ -287,7 +284,7 @@ export function ManagerDashboard() {
                   {formatDateKeyShort(day.date)}
                 </span>
                 <span className="flex-1 text-xs text-fg-muted">
-                  {describeShortfall(day, data.roles).join(' · ')}
+                  {day.shortfallReasons.join(' · ')}
                 </span>
                 <Button asChild size="sm" variant="secondary">
                   <Link to="/app/schedule/$date" params={{ date: day.date }}>
@@ -306,7 +303,7 @@ export function ManagerDashboard() {
           description="They asked not to work these. They can trade the shift, or you can reassign it."
         >
           <Card className="divide-y divide-border">
-            {conflicts.slice(0, 6).map(({ assignment, block }) => {
+            {conflicts.slice(0, 6).map((assignment) => {
               const member = memberById.get(assignment.userId)
               return (
                 <div key={assignment.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
@@ -317,9 +314,9 @@ export function ManagerDashboard() {
                     {formatDateKeyShort(assignment.date)} ·{' '}
                     {formatTimeRange(assignment.start, assignment.end)}
                   </span>
-                  {block?.reason && (
-                    <span className="text-xs text-fg-subtle">“{block.reason}”</span>
-                  )}
+                  <span className="text-xs text-fg-subtle">
+                    {assignment.unavailability?.label}
+                  </span>
                   <span className="flex-1" />
                   <Button asChild size="sm" variant="ghost">
                     <Link to="/app/schedule/$date" params={{ date: assignment.date }}>
@@ -333,19 +330,24 @@ export function ManagerDashboard() {
         </Section>
       )}
 
-      <TeamCapacity schedule={data} weekKey={thisWeek} />
+      <TeamCapacity members={data.members} weekHours={weekHours} />
     </>
   )
 }
 
-function TeamCapacity({ schedule, weekKey }: { schedule: SchedulePayload; weekKey: string }) {
-  const hours = schedule.weeklyHours[weekKey] ?? {}
-  const withHeadroom = schedule.members
+function TeamCapacity({
+  members,
+  weekHours,
+}: {
+  members: User[]
+  weekHours: Map<string, number>
+}) {
+  const withHeadroom = members
     .filter((member) => member.status === 'active')
     .map((member) => ({
       member,
-      hours: hours[member.id] ?? 0,
-      headroom: member.maxWeeklyHours - (hours[member.id] ?? 0),
+      hours: weekHours.get(member.id) ?? 0,
+      headroom: member.maxWeeklyHours - (weekHours.get(member.id) ?? 0),
     }))
     .sort((a, b) => b.headroom - a.headroom)
 

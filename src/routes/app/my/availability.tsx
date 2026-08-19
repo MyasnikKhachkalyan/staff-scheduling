@@ -2,9 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { CalendarOff, Repeat, Trash2, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
-import { describeUnavailability } from '@shared/availability'
 import {
   WEEKDAY_LABELS,
+  addDays,
   formatDateKeyLong,
   formatDateKeyShort,
   formatTimeRange,
@@ -13,7 +13,7 @@ import {
   weekdayOf,
 } from '@shared/dates'
 import type { Assignment, DateKey, Weekday } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { useSession } from '@/features/auth/api'
 import {
   availabilityQuery,
@@ -42,9 +42,9 @@ function MyAvailabilityPage() {
   const { toast } = useToast()
   const today = todayKey()
 
-  const availability = useQuery(availabilityQuery(org.id, user.id))
-  const profile = useQuery(memberQuery(user.id))
-  const create = useCreateAvailability(org.id)
+  const availability = useQuery(availabilityQuery(user.id))
+  const profile = useQuery(memberQuery(user.id, today, addDays(today, 60)))
+  const create = useCreateAvailability()
   const remove = useDeleteAvailability()
 
   const [month, setMonth] = useState(today)
@@ -79,7 +79,7 @@ function MyAvailabilityPage() {
     create.mutate(
       { scope: 'date', date, allDay: true, reason: reason || undefined },
       {
-        onSuccess: ({ conflicts: found }) => {
+        onSuccess: ({ clashes: found }) => {
           setConflicts(found)
           setReason('')
           toast({
@@ -94,7 +94,7 @@ function MyAvailabilityPage() {
         onError: (error) =>
           toast({
             title: 'Could not block that day',
-            description: error instanceof ApiError ? error.message : undefined,
+            description: error instanceof GraphQLError ? error.message : undefined,
             tone: 'danger',
           }),
       },
@@ -111,7 +111,7 @@ function MyAvailabilityPage() {
       create.mutate(
         { scope: 'weekday', weekday, allDay: true },
         {
-          onSuccess: ({ conflicts: found }) => {
+          onSuccess: ({ clashes: found }) => {
             setConflicts(found)
             toast({ title: `${WEEKDAY_LABELS[weekday]}s blocked` })
           },
@@ -239,7 +239,7 @@ function MyAvailabilityPage() {
                       <div key={entry.id} className="flex items-center gap-3 px-4 py-2.5">
                         <div className="min-w-0 flex-1">
                           <p className="text-sm text-fg">{formatDateKeyLong(entry.date!)}</p>
-                          <p className="text-xs text-fg-muted">{describeUnavailability(entry)}</p>
+                          <p className="text-xs text-fg-muted">{entry.label}</p>
                         </div>
                         {clash && (
                           <span className="flex items-center gap-1 text-[11px] text-warning">

@@ -12,7 +12,6 @@ import {
   Repeat,
   Settings,
   Sun,
-  TerminalSquare,
   UserCircle2,
   Users,
   Wrench,
@@ -20,13 +19,11 @@ import {
 import { useState, type ComponentType, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { useTheme } from '@/hooks'
-import { useLogout, useSession, useSwitchAccount, accountsQuery } from '@/features/auth/api'
+import { useLogout, useSession } from '@/features/auth/api'
 import { useNotifications, useNotificationToasts, useMarkAllNotificationsRead } from '@/features/notifications/api'
 import { NotificationList } from '@/features/notifications/components/NotificationList'
-import { useQuery } from '@tanstack/react-query'
 import {
   Avatar,
-  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -71,10 +68,6 @@ const NAV_GROUPS: { heading?: string; items: NavItem[] }[] = [
       { to: '/app/team', label: 'Team', icon: Users, managerOnly: true },
       { to: '/app/settings', label: 'Settings', icon: Settings, managerOnly: true },
     ],
-  },
-  {
-    heading: 'Mock backend',
-    items: [{ to: '/app/dev', label: 'Dev tools', icon: TerminalSquare }],
   },
 ]
 
@@ -195,8 +188,6 @@ function UserMenu() {
   const { user, org, roles, isManager } = useSession()
   const { theme, toggle } = useTheme()
   const logout = useLogout()
-  const switchAccount = useSwitchAccount()
-  const { data: accounts } = useQuery(accountsQuery())
 
   const roleLabel = roles.find((role) => role.id === user.primaryRoleId)?.label
 
@@ -242,24 +233,6 @@ function UserMenu() {
           </DropdownMenuItem>
         )}
 
-        {/* Mock-backend convenience: jump between seeded people without signing out. */}
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>Switch account (dev)</DropdownMenuLabel>
-        <div className="scrollbar-thin max-h-56 overflow-y-auto">
-          {accounts?.map((account) => (
-            <DropdownMenuItem
-              key={account.id}
-              disabled={account.id === user.id}
-              onSelect={() => switchAccount.mutate(account.id)}
-            >
-              <Avatar name={account.name} id={account.id} size="xs" />
-              <span className="min-w-0 flex-1 truncate">{account.name}</span>
-              <Badge size="sm" tone={account.isManager ? 'primary' : 'neutral'}>
-                {account.primaryRoleLabel}
-              </Badge>
-            </DropdownMenuItem>
-          ))}
-        </div>
 
         <DropdownMenuSeparator />
         <DropdownMenuItem destructive onSelect={() => logout.mutate()}>

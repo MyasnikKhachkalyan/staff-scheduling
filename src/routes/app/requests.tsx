@@ -4,10 +4,10 @@ import { ArrowLeftRight, Check, Handshake, Inbox, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { addDays, formatDateKeyShort, formatTimeRange, todayKey } from '@shared/dates'
 import { formatShiftLength } from '@shared/shifts'
-import type { Assignment, CoverRequest, Role, SwapRequest, User } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
-import { formatRelativeTime } from '@/lib/format'
 import { useSession } from '@/features/auth/api'
+import type { Assignment, CoverRequest, Role, SwapRequest, User } from '@shared/types'
+import { GraphQLError } from '@/lib/graphql'
+import { formatRelativeTime } from '@/lib/format'
 import { coverRequestsQuery, useResolveCoverRequest } from '@/features/cover/api'
 import { CoverResolveDialog } from '@/features/cover/components/CoverResolveDialog'
 import { scheduleQuery } from '@/features/schedule/api'
@@ -34,13 +34,13 @@ export const Route = createFileRoute('/app/requests')({ component: RequestsPage 
 const HISTORY_WEEKS = 8
 
 function RequestsPage() {
-  const { org, user, isManager } = useSession()
+  const { user, isManager } = useSession()
   const today = todayKey()
 
-  const swaps = useQuery(swapsQuery(org.id))
-  const covers = useQuery(coverRequestsQuery(org.id))
+  const swaps = useQuery(swapsQuery())
+  const covers = useQuery(coverRequestsQuery())
   const schedule = useQuery(
-    scheduleQuery(org.id, addDays(today, -HISTORY_WEEKS * 7), addDays(today, HISTORY_WEEKS * 7)),
+    scheduleQuery(addDays(today, -HISTORY_WEEKS * 7), addDays(today, HISTORY_WEEKS * 7)),
   )
 
   if (swaps.isLoading || covers.isLoading || !schedule.data) {
@@ -51,7 +51,9 @@ function RequestsPage() {
     )
   }
 
-  const assignmentById = new Map(schedule.data.assignments.map((entry) => [entry.id, entry]))
+  const assignmentById = new Map(
+    schedule.data.schedule.flatMap((day) => day.assignments).map((entry) => [entry.id, entry]),
+  )
   const memberById = new Map(schedule.data.members.map((member) => [member.id, member]))
   const roleById = new Map(schedule.data.roles.map((role) => [role.id, role]))
 
@@ -289,7 +291,7 @@ function SwapRow({
         onError: (error) =>
           toast({
             title: 'Could not do that',
-            description: error instanceof ApiError ? error.message : undefined,
+            description: error instanceof GraphQLError ? error.message : undefined,
             tone: 'danger',
           }),
       },
@@ -329,8 +331,8 @@ function SwapRow({
         />
       </div>
 
-      {swap.message && (
-        <p className="mt-3 rounded-lg bg-surface-2 px-3 py-2 text-sm text-fg">“{swap.message}”</p>
+      {swap.note && (
+        <p className="mt-3 rounded-lg bg-surface-2 px-3 py-2 text-sm text-fg">“{swap.note}”</p>
       )}
 
       {swap.resolutionNote && (

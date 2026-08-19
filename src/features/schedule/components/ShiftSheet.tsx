@@ -1,9 +1,9 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowLeftRight, CalendarDays, Handshake, Pencil } from 'lucide-react'
 import { useState } from 'react'
-import type { SchedulePayload } from '@shared/api'
+import type { Board } from '@/features/schedule/api'
 import { formatDateKeyLong, formatTimeRange, todayKey } from '@shared/dates'
-import { deriveRoster, formatShiftLength } from '@shared/shifts'
+import { formatShiftLength } from '@shared/shifts'
 import type { Assignment } from '@shared/types'
 import { useSession } from '@/features/auth/api'
 import { CoverRequestDialog } from '@/features/cover/components/CoverRequestDialog'
@@ -31,7 +31,7 @@ export function ShiftSheet({
   onClose,
 }: {
   assignment: Assignment | null
-  schedule: SchedulePayload
+  schedule: Board
   onClose: () => void
 }) {
   const { user, isManager } = useSession()
@@ -41,8 +41,7 @@ export function ShiftSheet({
 
   const member = schedule.members.find((entry) => entry.id === assignment.userId)
   const role = schedule.roles.find((entry) => entry.id === assignment.roleId)
-  const dayAssignments = schedule.assignments.filter((entry) => entry.date === assignment.date)
-  const roster = deriveRoster(dayAssignments)
+  const day = schedule.schedule.find((entry) => entry.date === assignment.date)
 
   const isMine = assignment.userId === user.id
   const isFuture = assignment.date > todayKey()
@@ -69,8 +68,8 @@ export function ShiftSheet({
                 <p className="truncate text-base font-semibold text-fg">{member?.name}</p>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   {role && <RoleChip label={role.label} swatch={role.swatch} size="sm" />}
-                  {roster.opener?.id === assignment.id && <Badge tone="info">Opens up</Badge>}
-                  {roster.closer?.id === assignment.id && <Badge tone="info">Locks up</Badge>}
+                  {day?.opener?.id === assignment.id && <Badge tone="info">Opens up</Badge>}
+                  {day?.closer?.id === assignment.id && <Badge tone="info">Locks up</Badge>}
                 </div>
               </div>
             </div>
@@ -91,7 +90,7 @@ export function ShiftSheet({
               </DescriptionItem>
               <DescriptionItem term="Length">{formatShiftLength(assignment)}</DescriptionItem>
               <DescriptionItem term="On with">
-                {dayAssignments.length - 1} other{dayAssignments.length === 2 ? '' : 's'}
+                {(day?.assignments ?? []).length - 1} other{(day?.assignments ?? []).length === 2 ? '' : 's'}
               </DescriptionItem>
             </DescriptionList>
 

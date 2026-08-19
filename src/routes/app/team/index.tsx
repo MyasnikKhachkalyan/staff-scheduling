@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { Check, Copy, MailPlus, MoreHorizontal, RotateCw, Trash2, UserPlus } from 'lucide-react'
+import { MailPlus, MoreHorizontal, RotateCw, Trash2, UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import { startOfWeekKey, todayKey, weekDateKeys } from '@shared/dates'
 import type { ID } from '@shared/types'
@@ -38,12 +38,16 @@ function TeamPage() {
   const week = startOfWeekKey(todayKey(), org.weekStartsOn)
   const weekDates = weekDateKeys(week)
 
-  const members = useQuery(membersQuery(org.id))
-  const invites = useQuery({ ...invitesQuery(org.id), enabled: isManager })
-  const schedule = useQuery(scheduleQuery(org.id, week, weekDates.at(-1)!))
+  const members = useQuery(membersQuery())
+  const invites = useQuery({ ...invitesQuery(), enabled: isManager })
+  const schedule = useQuery(scheduleQuery(week, weekDates.at(-1)!))
 
   const roleById = new Map(roles.map((role) => [role.id, role]))
-  const hours = schedule.data?.weeklyHours[week] ?? {}
+  const hours = new Map(
+    (schedule.data?.schedule.find((day) => day.date === week)?.weeklyHours ?? []).map(
+      (entry) => [entry.userId, entry.hours],
+    ),
+  )
 
   if (members.isLoading) {
     return (
@@ -114,29 +118,26 @@ function TeamPage() {
                 </Td>
                 <Td>
                   <div className="flex flex-wrap gap-1">
-                    {member.roleIds.map((roleId) => {
-                      const role = roleById.get(roleId)
-                      return role ? (
-                        <RoleChip
-                          key={roleId}
-                          label={role.label}
-                          swatch={role.swatch}
-                          size="sm"
-                          className={roleId === member.primaryRoleId ? '' : 'opacity-70'}
-                        />
-                      ) : null
-                    })}
+                    {member.roles.map((role) => (
+                      <RoleChip
+                        key={role.id}
+                        label={role.label}
+                        swatch={role.swatch}
+                        size="sm"
+                        className={role.id === member.primaryRoleId ? '' : 'opacity-70'}
+                      />
+                    ))}
                   </div>
                 </Td>
                 <Td>
-                  <HoursMeter hours={hours[member.id] ?? 0} max={member.maxWeeklyHours} />
+                  <HoursMeter hours={hours.get(member.id) ?? 0} max={member.maxWeeklyHours} />
                 </Td>
                 {isManager && (
                   <Td>
                     <EditMemberDialog
                       member={member}
                       roles={roles}
-                      currentWeekHours={hours[member.id] ?? 0}
+                      currentWeekHours={hours.get(member.id) ?? 0}
                       trigger={
                         <IconButton label={`Edit ${member.name}`} variant="ghost" size="icon-sm">
                           <MoreHorizontal />
@@ -184,7 +185,7 @@ function TeamPage() {
                       </Td>
                       <Td>
                         <div className="flex flex-wrap gap-1">
-                          {invite.roleIds.map((roleId) => {
+                          {[invite.primaryRoleId].map((roleId) => {
                             const role = roleById.get(roleId)
                             return role ? (
                               <RoleChip
@@ -201,7 +202,7 @@ function TeamPage() {
                         {formatRelativeTime(invite.createdAt)}
                       </Td>
                       <Td>
-                        <InviteActions inviteId={invite.id} token={invite.token} />
+                        <InviteActions inviteId={invite.id} />
                       </Td>
                     </tr>
                   ))}
@@ -239,28 +240,19 @@ function TeamPage() {
   )
 }
 
-function InviteActions({ inviteId, token }: { inviteId: ID; token: string }) {
+/*
+  There is deliberately no "copy the existing link" button: only the token's hash is stored,
+  exactly as for a session token, so nobody — including this screen — can recover a link
+  after it was issued. Resending mints a fresh one and hands it back once.
+*/
+function InviteActions({ inviteId }: { inviteId: ID }) {
   const { toast } = useToast()
   const resend = useResendInvite()
   const revoke = useRevokeInvite()
   const [copied, setCopied] = useState(false)
 
-  const link = `${window.location.origin}/accept-invite/${token}`
-
   return (
     <div className="flex items-center justify-end gap-1">
-      <Button
-        size="sm"
-        variant="secondary"
-        icon={copied ? <Check /> : <Copy />}
-        onClick={async () => {
-          await navigator.clipboard.writeText(link)
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1500)
-        }}
-      >
-        {copied ? 'Copied' : 'Link'}
-      </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <IconButton label="More" variant="ghost" size="icon-sm">
@@ -272,13 +264,22 @@ function InviteActions({ inviteId, token }: { inviteId: ID; token: string }) {
             onSelect={() =>
               resend.mutate(inviteId, {
                 // A resend mints a new token, so any previously shared link stops working.
-                onSuccess: () =>
-                  toast({ title: 'New link created', description: 'The old link no longer works.' }),
+                onSuccess: async (sent) => {
+                  await navigator.clipboard.writeText(
+                    `${window.location.origin}${sent.link}`,
+                  )
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 1500)
+                  toast({
+                    title: 'New link copied',
+                    description: 'The old link no longer works.',
+                  })
+                },
               })
             }
           >
             <RotateCw />
-            Resend with a new link
+            {copied ? 'Copied' : 'Resend and copy a new link'}
           </DropdownMenuItem>
           <DropdownMenuItem
             destructive

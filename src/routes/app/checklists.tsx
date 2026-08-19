@@ -19,13 +19,16 @@ function ChecklistsPage() {
   const today = todayKey()
   const [date, setDate] = useState(today)
 
-  const day = useQuery(checklistDayQuery(org.id, date))
-  const onShift = day.data?.assignments.some((assignment) => assignment.userId === user.id)
-  const opener = day.data?.assignments.find(
-    (assignment) => assignment.userId === day.data?.openerUserId,
+  const day = useQuery(checklistDayQuery(date))
+  // Who was on, and who opened and closed, come from the schedule — the roster is the
+  // authority on that, and the day carries it as a field.
+  const roster = day.data?.schedule[0]
+  const onShift = roster?.assignments.some((assignment) => assignment.userId === user.id)
+  const opener = roster?.assignments.find(
+    (assignment) => assignment.userId === roster.opener?.userId,
   )
-  const closer = day.data?.assignments.find(
-    (assignment) => assignment.userId === day.data?.closerUserId,
+  const closer = roster?.assignments.find(
+    (assignment) => assignment.userId === roster.closer?.userId,
   )
 
   return (
@@ -81,7 +84,7 @@ function ChecklistsPage() {
         }
       />
 
-      {day.data && day.data.assignments.length > 0 && (
+      {roster && roster.assignments.length > 0 && (
         <Card className="flex flex-wrap items-center gap-x-6 gap-y-2 p-4">
           <RosterEnd label="First in" userId={opener?.userId} time={opener?.start} />
           <RosterEnd label="Last out" userId={closer?.userId} time={closer?.end} />
@@ -94,7 +97,7 @@ function ChecklistsPage() {
         </Card>
       )}
 
-      {day.data && day.data.assignments.length > 0 && !onShift && date === today && (
+      {roster && roster.assignments.length > 0 && !onShift && date === today && (
         <Alert tone="info" title="You're not on shift today">
           You can still tick things off and record who did them — the list belongs to the venue,
           not to one person.
@@ -116,8 +119,7 @@ function RosterEnd({
   userId?: ID
   time?: string
 }) {
-  const { org } = useSession()
-  const { data: members } = useQuery(membersQuery(org.id))
+  const { data: members } = useQuery(membersQuery())
   const member = members?.find((entry) => entry.id === userId)
 
   return (

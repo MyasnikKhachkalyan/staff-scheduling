@@ -2,14 +2,13 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { CalendarOff, ChevronLeft, Pencil } from 'lucide-react'
 import {
+  addDays,
   WEEKDAY_LABELS,
   formatDateKeyShort,
   formatTimeRange,
   startOfWeekKey,
   todayKey,
 } from '@shared/dates'
-import { hoursForWeek } from '@shared/hours'
-import { describeUnavailability } from '@shared/availability'
 import { formatHours, shiftHours } from '@shared/shifts'
 import { useSession } from '@/features/auth/api'
 import { memberQuery } from '@/features/team/api'
@@ -35,7 +34,10 @@ export const Route = createFileRoute('/app/team/$userId')({ component: MemberPag
 function MemberPage() {
   const { userId } = Route.useParams()
   const { org, roles, isManager } = useSession()
-  const { data, isLoading } = useQuery(memberQuery(userId))
+  // A wide window: the profile shows what they have worked as well as what is coming.
+  const { data, isLoading } = useQuery(
+    memberQuery(userId, addDays(todayKey(), -90), addDays(todayKey(), 90)),
+  )
 
   if (isLoading || !data) {
     return (
@@ -50,7 +52,8 @@ function MemberPage() {
   const today = todayKey()
   const thisWeek = startOfWeekKey(today, org.weekStartsOn)
 
-  const thisWeekHours = hoursForWeek(assignments, member.id, thisWeek, org.weekStartsOn)
+  // Booked hours come from the schedule, which counts them the way the caps do.
+  const thisWeekHours = data.weeklyHours.get(thisWeek) ?? 0
   const upcoming = assignments
     .filter((assignment) => assignment.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -76,12 +79,9 @@ function MemberPage() {
         description={member.email}
         meta={
           <>
-            {member.roleIds.map((roleId) => {
-              const role = roleById.get(roleId)
-              return role ? (
-                <RoleChip key={roleId} label={role.label} swatch={role.swatch} />
-              ) : null
-            })}
+            {member.roles.map((role) => (
+              <RoleChip key={role.id} label={role.label} swatch={role.swatch} />
+            ))}
             {member.status !== 'active' && <Badge tone="danger">No longer on the team</Badge>}
           </>
         }
@@ -193,7 +193,7 @@ function MemberPage() {
                     ? formatDateKeyShort(entry.date!)
                     : `Every ${WEEKDAY_LABELS[entry.weekday!]}`}
                 </span>
-                <span className="text-xs text-fg-muted">{describeUnavailability(entry)}</span>
+                <span className="text-xs text-fg-muted">{entry.label}</span>
               </div>
             ))}
           </Card>

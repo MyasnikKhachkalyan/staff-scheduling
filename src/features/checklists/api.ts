@@ -1,59 +1,109 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ChecklistDayPayload } from '@shared/api'
 import type { ChecklistItemInput } from '@shared/schemas'
-import type { ChecklistInstance, DateKey, ID } from '@shared/types'
-import { get, patch } from '@/lib/api-client'
+import type { Checklist, ChecklistTemplate, DateKey, ID } from '@shared/types'
+import { gql, request, unwrap } from '@/lib/graphql'
 
-export const checklistDayQuery = (orgId: ID, date: DateKey) =>
-  queryOptions({
-    queryKey: ['checklists', orgId, date],
-    queryFn: () => get<ChecklistDayPayload>(`/orgs/${orgId}/checklists/${date}`),
-  })
+const CHECKLIST_FIELDS = gql`
+  id date templateId name slot
+  items {
+    id label requiredRoleId position status
+    completedByUserId completedAt updatedByUserId note
+  }
+`
 
-export function useChecklistDay(orgId: ID, date: DateKey) {
-  return useQuery(checklistDayQuery(orgId, date))
+/*
+  The day's lists come into existence the first time anyone asks for the day, so this read
+  is also what materialises them. The opener and closer come from the schedule, which owns
+  who was first in and last out.
+*/
+const DAY = gql`
+  query ChecklistDay($date: Date!) {
+    checklists(date: $date) { ${CHECKLIST_FIELDS} }
+    checklistTemplates {
+      id name slot weekdays active position
+      items { id label description requiredRoleId position }
+    }
+    schedule(dateFrom: $date, dateTo: $date) {
+      assignments { id date userId roleId start end note hours }
+      opener { userId }
+      closer { userId }
+    }
+  }
+`
+
+export interface ChecklistDay {
+  checklists: Checklist[]
+  checklistTemplates: ChecklistTemplate[]
+  schedule: {
+    assignments: import('@shared/types').Assignment[]
+    opener: { userId: ID } | null
+    closer: { userId: ID } | null
+  }[]
 }
 
-export function useUpdateChecklistItem(orgId: ID, date: DateKey) {
+export const checklistDayQuery = (date: DateKey) =>
+  queryOptions({
+    queryKey: ['checklists', date],
+    queryFn: () => request<ChecklistDay>(DAY, { date }),
+  })
+
+export function useChecklistDay(date: DateKey) {
+  return useQuery(checklistDayQuery(date))
+}
+
+const SET_ITEM = gql`
+  mutation Tick($itemId: UUID!, $status: String, $completedByUserId: UUID, $note: String) {
+    setChecklistItem(
+      itemId: $itemId, status: $status, completedByUserId: $completedByUserId, note: $note
+    ) {
+      __typename
+      ... on Checklist { ${CHECKLIST_FIELDS} }
+      ... on MutationError { code message }
+    }
+  }
+`
+
+export function useUpdateChecklistItem(date: DateKey) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({
-      instanceId,
-      itemId,
-      ...input
-    }: ChecklistItemInput & { instanceId: ID; itemId: ID }) =>
-      patch<ChecklistInstance>(`/checklists/${instanceId}/items/${itemId}`, input),
+    mutationFn: async ({ itemId, ...input }: ChecklistItemInput & { itemId: ID }) => {
+      const data = await request<{ setChecklistItem: unknown }>(SET_ITEM, {
+        itemId,
+        status: input.status ?? null,
+        // Null and absent mean different things here: null un-credits, absent leaves the
+        // credit alone. `undefined` is dropped from the JSON body, which is exactly that.
+        completedByUserId: input.completedByUserId,
+        note: input.note,
+      })
+      return unwrap<Checklist>(data.setChecklistItem, 'Checklist')
+    },
     // Ticking is the highest-frequency action in the app and happens on a phone in a
     // corridor, so it lands instantly and reconciles afterwards.
-    onMutate: async ({ instanceId, itemId, status, completedByUserId, note }) => {
-      const key = checklistDayQuery(orgId, date).queryKey
+    onMutate: async ({ itemId, status, completedByUserId, note }) => {
+      const key = checklistDayQuery(date).queryKey
       await queryClient.cancelQueries({ queryKey: key })
-      const previous = queryClient.getQueryData<ChecklistDayPayload>(key)
+      const previous = queryClient.getQueryData<ChecklistDay>(key)
 
-      queryClient.setQueryData<ChecklistDayPayload>(key, (current) =>
+      queryClient.setQueryData<ChecklistDay>(key, (current) =>
         current
           ? {
               ...current,
-              instances: current.instances.map((instance) =>
-                instance.id !== instanceId
-                  ? instance
-                  : {
-                      ...instance,
-                      items: instance.items.map((item) =>
-                        item.itemId !== itemId
-                          ? item
-                          : {
-                              ...item,
-                              status: status ?? item.status,
-                              completedByUserId:
-                                completedByUserId === null
-                                  ? undefined
-                                  : (completedByUserId ?? item.completedByUserId),
-                              note: note === null ? undefined : (note ?? item.note),
-                            },
-                      ),
-                    },
-              ),
+              checklists: current.checklists.map((instance) => ({
+                ...instance,
+                items: instance.items.map((item) =>
+                  item.id !== itemId
+                    ? item
+                    : {
+                        ...item,
+                        status: status ?? item.status,
+                        completedByUserId:
+                          completedByUserId === null
+                            ? null
+                            : (completedByUserId ?? item.completedByUserId),
+                        note: note === null ? null : (note ?? item.note),
+                      },
+                ),
+              })),
             }
           : current,
       )
@@ -62,10 +112,10 @@ export function useUpdateChecklistItem(orgId: ID, date: DateKey) {
     },
     onError: (_error, _variables, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(checklistDayQuery(orgId, date).queryKey, context.previous)
+        queryClient.setQueryData(checklistDayQuery(date).queryKey, context.previous)
       }
     },
     onSettled: () =>
-      void queryClient.invalidateQueries({ queryKey: checklistDayQuery(orgId, date).queryKey }),
+      void queryClient.invalidateQueries({ queryKey: checklistDayQuery(date).queryKey }),
   })
 }

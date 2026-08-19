@@ -1,7 +1,7 @@
 import { Check, Copy } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import type { ID, Role } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
+import { GraphQLError } from '@/lib/graphql'
 import { useSession } from '@/features/auth/api'
 import { useCreateInvite } from '../api'
 import {
@@ -24,7 +24,7 @@ import { RolePicker } from './RolePicker'
 export function InviteDialog({ roles, trigger }: { roles: Role[]; trigger: ReactNode }) {
   const { org } = useSession()
   const { toast } = useToast()
-  const createInvite = useCreateInvite(org.id)
+  const createInvite = useCreateInvite()
 
   const [open, setOpen] = useState(false)
   const [email, setEmail] = useState('')
@@ -37,7 +37,7 @@ export function InviteDialog({ roles, trigger }: { roles: Role[]; trigger: React
   const [link, setLink] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
 
-  const error = createInvite.error instanceof ApiError ? createInvite.error : undefined
+  const error = createInvite.error instanceof GraphQLError ? createInvite.error : undefined
 
   function reset() {
     setEmail('')
@@ -53,9 +53,10 @@ export function InviteDialog({ roles, trigger }: { roles: Role[]; trigger: React
     createInvite.mutate(
       { email, name: name || undefined, roleIds, primaryRoleId, maxWeeklyHours },
       {
-        onSuccess: ({ email: sent }) => {
+        // The link is shown once — only its hash is stored, exactly as for a session token.
+        onSuccess: (sent) => {
           setLink(`${window.location.origin}${sent.link}`)
-          toast({ title: 'Invite created', description: sent.to, tone: 'success' })
+          toast({ title: 'Invite created', description: sent.invite.email, tone: 'success' })
         },
       },
     )

@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { formatDateKeyLong, formatTimeRange } from '@shared/dates'
 import type { Assignment } from '@shared/types'
-import { ApiError } from '@/lib/api-client'
-import { useSession } from '@/features/auth/api'
+import { GraphQLError } from '@/lib/graphql'
 import { useCreateCoverRequest } from '../api'
 import {
   Alert,
@@ -31,11 +30,10 @@ export function CoverRequestDialog({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
-  const { org } = useSession()
   const { toast } = useToast()
   const [internalOpen, setInternalOpen] = useState(false)
   const [reason, setReason] = useState('')
-  const create = useCreateCoverRequest(org.id)
+  const create = useCreateCoverRequest()
 
   const isOpen = open ?? internalOpen
   const setOpen = onOpenChange ?? setInternalOpen
@@ -94,7 +92,7 @@ export function CoverRequestDialog({
                   onError: (error) =>
                     toast({
                       title: 'Could not send that',
-                      description: error instanceof ApiError ? error.message : undefined,
+                      description: error instanceof GraphQLError ? error.message : undefined,
                       tone: 'danger',
                     }),
                 },
