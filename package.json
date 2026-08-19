@@ -38,10 +38,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && node scripts/check-schema.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:reset": "node -e \"require('node:fs').rmSync('mock-db',{recursive:true,force:true});console.log('mock-db removed — it reseeds on the next dev-server start. To reset while running, use Dev tools in the app.')\"",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "check:schema": "node scripts/check-schema.mjs"
   }
 }
