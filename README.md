@@ -122,3 +122,8 @@ genuinely the client's:
 - An invite link cannot be recovered after it is issued — only its hash is stored — so the
   team screen offers "resend and copy a new link" rather than a copy button.
 - One organisation per user.
+
+---
+
+`HANDOVER.md` carries the decision record: what was chosen, what was rejected, what is left
+to do, and the traps that have already cost someone an afternoon.
