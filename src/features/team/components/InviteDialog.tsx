@@ -84,8 +84,10 @@ export function InviteDialog({ roles, trigger }: { roles: Role[]; trigger: React
           <>
             <DialogBody className="space-y-3">
               <Alert tone="success" title="Invite created">
-                There's no mail service behind this app, so the invite is waiting in the dev
-                Outbox. Send this link to {email} yourself.
+                {/* Shown once and never recoverable: only the token's hash is stored, so
+                    nobody — including this screen — can look the link up again. */}
+                There's no mail service wired up yet, so send this link to {email} yourself.
+                It won't be shown again — resend the invite if it goes astray.
               </Alert>
               <div className="flex gap-2">
                 <Input readOnly value={link} onFocus={(event) => event.target.select()} />

@@ -114,6 +114,40 @@ genuinely the client's:
   actually catches a blank screen: a typecheck and a build both pass happily while a component
   throws on render. Run it as staff too — `npm run smoke -- --user ben` — since the manager
   and staff paths diverge.
+- `npm run e2e` — the seven journeys, driven through the UI against the running service, and
+  **recorded**. See below.
+
+## The seven journeys
+
+```bash
+npm run e2e            # run them and collect the recordings
+npm run e2e:ui         # step through them interactively
+npm run e2e:report     # open the HTML report from the last run
+```
+
+`e2e/journeys.spec.ts` drives the acceptance criteria through the real interface: invite and
+accept, the hours cap refusing and then allowing, an availability warning, an equivalent swap
+leaving coverage untouched, a cross-week swap refused with its reason, a cover request
+reassigned, and a role-gated checklist credit.
+
+The service's own suite already proves these through the API. What these add is the half it
+cannot reach — that the screens put the answer in front of a person.
+
+Each journey records a video into `.e2e/journeys/`, named after the journey.
+`.e2e/` is gitignored: a recording is evidence of a run, not source.
+
+Two things make them repeatable against a shared demo venue rather than a fresh database:
+
+- **Every journey owns its own week**, three to eight weeks out — past the three the seed
+  fills, and inside the eight-week horizon `my/shifts` asks for. Sharing a week meant one
+  journey's leftover shift could disable somebody in another's picker, which looks like a
+  flake and is not.
+- **Anything a journey depends on is set up at the start of it**, never assumed — caps are
+  set rather than inherited, and weeks are cleared before use.
+
+They need the service up and seeded. Journey 1 invites a real person each run and there is no
+way to remove somebody in the UI, so members accumulate; `make seed` in the service resets
+the venue.
 
 ## Known limits
 

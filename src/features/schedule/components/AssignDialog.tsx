@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { TriangleAlert } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { durationHours, formatDateKeyLong } from '@shared/dates'
+import { durationHours, formatDateKeyLong, formatTimeRange } from '@shared/dates'
 import { formatHours } from '@shared/shifts'
 import type { Assignment, DateKey, ID, Role, ShiftTemplate, TimeKey, User } from '@shared/types'
 import { GraphQLError } from '@/lib/graphql'
@@ -205,7 +205,7 @@ export function AssignDialog({
                         : 'border-border text-fg-muted hover:bg-surface-2',
                     )}
                   >
-                    {template.label} · {template.start}–{template.end}
+                    {template.label} · {formatTimeRange(template.start, template.end)}
                   </button>
                 )
               })}

@@ -34,9 +34,13 @@ export const Route = createFileRoute('/app/team/$userId')({ component: MemberPag
 function MemberPage() {
   const { userId } = Route.useParams()
   const { org, roles, isManager } = useSession()
-  // A wide window: the profile shows what they have worked as well as what is coming.
+  /*
+    Eight weeks either side: the profile shows what they have worked as well as what is
+    coming. Deliberately inside the service's 120-day ceiling on a schedule range — ask for
+    more and it refuses the whole query.
+  */
   const { data, isLoading } = useQuery(
-    memberQuery(userId, addDays(todayKey(), -90), addDays(todayKey(), 90)),
+    memberQuery(userId, addDays(todayKey(), -56), addDays(todayKey(), 56)),
   )
 
   if (isLoading || !data) {

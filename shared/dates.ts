@@ -127,8 +127,17 @@ export function formatDateKeyCompact(key: DateKey): string {
   return MONTH_DAY.format(parseDateKey(key))
 }
 
+/*
+  The service serves a full `Time` — `08:30:00` — because that is what the scalar is. Nobody
+  wants to read seconds off a rota, and `<input type="time">` shows minutes anyway, so this
+  is the single place the two representations meet.
+*/
+export function formatTime(time: TimeKey): string {
+  return time.slice(0, 5)
+}
+
 export function formatTimeRange(start: TimeKey, end: TimeKey): string {
-  return `${start}–${end}`
+  return `${formatTime(start)}–${formatTime(end)}`
 }
 
 export function formatWeekRange(weekStartKey: DateKey): string {

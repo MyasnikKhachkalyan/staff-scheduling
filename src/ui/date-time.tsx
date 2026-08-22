@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
+import { useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import {
   WEEKDAY_SHORT,
   addDays,
@@ -188,16 +188,28 @@ export function ShiftTimeFields({
   className?: string
 }) {
   const hours = start && end ? durationHours(start, end) : 0
+  const startId = useId()
+  const endId = useId()
 
   return (
     <div className={cn('flex items-end gap-2', className)}>
+      {/* `htmlFor`, not a bare label: without it the two inputs are just "time" to a screen
+          reader, and there is no way to tell which end of the shift you are editing. */}
       <div className="flex-1">
-        <label className="mb-1.5 block text-xs font-medium text-fg-muted">Starts</label>
-        <TimeField value={start} onChange={(event) => onStartChange(event.target.value)} />
+        <label htmlFor={startId} className="mb-1.5 block text-xs font-medium text-fg-muted">
+          Starts
+        </label>
+        <TimeField
+          id={startId}
+          value={start}
+          onChange={(event) => onStartChange(event.target.value)}
+        />
       </div>
       <div className="flex-1">
-        <label className="mb-1.5 block text-xs font-medium text-fg-muted">Ends</label>
-        <TimeField value={end} onChange={(event) => onEndChange(event.target.value)} />
+        <label htmlFor={endId} className="mb-1.5 block text-xs font-medium text-fg-muted">
+          Ends
+        </label>
+        <TimeField id={endId} value={end} onChange={(event) => onEndChange(event.target.value)} />
       </div>
       <div className="pb-2 text-sm font-medium tabular-nums text-fg-muted">
         {hours > 0 ? formatHours(hours) : '—'}

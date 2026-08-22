@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, LogIn, LogOut, Plus, Users } from 'lucide-react'
 import { useState } from 'react'
-import { addDays, formatDateKeyLong, todayKey } from '@shared/dates'
+import { addDays, formatDateKeyLong, formatTime, todayKey } from '@shared/dates'
 import type { Assignment } from '@shared/types'
 import { formatDayLabel } from '@/lib/format'
 import { useSession } from '@/features/auth/api'
@@ -196,7 +196,7 @@ function DayPage() {
                         {member?.name}
                       </span>
                       <span className="shrink-0 text-[11px] tabular-nums text-fg-muted">
-                        {assignment.start}
+                        {formatTime(assignment.start)}
                       </span>
                     </div>
                   )

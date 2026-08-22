@@ -40,6 +40,9 @@ const ROUTES = [
   '/app/my/shifts',
   '/app/my/availability',
   '/app/team',
+  // The member profile: it has its own query with its own date range, and a range the
+  // service refuses fails as a spinner that never resolves rather than an error.
+  '/app/team/@first-member',
   '/app/settings/venue',
   '/app/settings/roles',
   '/app/settings/shifts',
@@ -121,7 +124,18 @@ console.log(`Signed in as ${viewer.user.name} (${viewer.isManager ? 'manager' : 
 
 if (shots) await mkdir('.smoke', { recursive: true })
 
-for (const route of ROUTES) {
+for (const template of ROUTES) {
+  // One route needs an id that only exists at runtime.
+  let route = template
+  if (route === '/app/team/@first-member') {
+    await page.goto(`${BASE}/app/team`, { waitUntil: 'networkidle' })
+    const href = await page.locator('a[href^="/app/team/"]').first().getAttribute('href')
+    if (!href) {
+      console.log('skip /app/team/:id — no members listed')
+      continue
+    }
+    route = href
+  }
   current = route
   const before = problems.length
   await page.goto(`${BASE}${route}`, { waitUntil: 'networkidle' })

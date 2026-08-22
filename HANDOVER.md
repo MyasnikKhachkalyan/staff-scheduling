@@ -68,12 +68,27 @@ npm run dev            # http://localhost:5173
 npm run typecheck      # tsc, then the schema drift check
 npm run test           # Vitest over what is left in shared/
 npm run smoke          # headless walk of every route against the live service
+npm run e2e            # the seven journeys, driven through the UI, recorded
 npm run build
 ```
 
 `npm run smoke -- --user ben` walks as staff rather than a manager. **Do both**: the manager
 and staff paths diverge, and settings redirect staff away. `--dark`, `--mobile` and `--shots`
 also work; `SMOKE_PASSWORD` overrides the seeded password.
+
+`npm run e2e` runs `e2e/journeys.spec.ts` — the seven acceptance journeys through the real
+interface — then copies each video to `.e2e/journeys/<n>-<name>.webm`. `.e2e/` is gitignored:
+a recording is evidence of a run, not source. `npm run e2e:ui` steps through them,
+`npm run e2e:report` opens the last HTML report.
+
+Two structural decisions keep them repeatable against a shared demo venue rather than a fresh
+database, and both are load-bearing — see the last two rows of §6:
+
+- **Each journey owns its own week** (`testWeek(n)` in `e2e/helpers.ts`, three to eight weeks
+  out — past the three the seed fills, inside the eight-week horizon `my/shifts` asks for).
+  Sharing a week let one journey's leftover shift disable a person in another's picker.
+- **Each journey sets up everything it asserts on.** Caps are set, not inherited; weeks are
+  cleared before use. Nothing is read that a previous journey might have left behind.
 
 ---
 
@@ -130,9 +145,11 @@ including one real-WebSocket test. Wiring them up is contained:
 `viewer.sessions` is already fetched by `sessionQuery` — id, client, user agent, last seen,
 and which one is current. `useRevokeOtherSessions` exists and is unused. This is close to free.
 
-### ⬜ Recording the seven journeys
-For demo purposes. Both apps run against each other now, so a recording would show the real
-thing rather than a mock.
+### ⬜ No way to remove somebody from the team
+`useRemoveMember` and `useReactivateMember` exist in `features/team/api.ts` with no caller, and
+never had one — this predates the migration. The service supports it fully, with the
+last-manager guard, releasing future shifts and expiring pending swaps. Until a screen calls
+it, `npm run e2e` leaves one extra member per run and the only way to tidy up is `make seed`.
 
 ---
 
@@ -147,6 +164,8 @@ thing rather than a mock.
 | Expecting to copy an existing invite link | Impossible by design: only the token's hash is stored, so nobody — including the team screen — can recover one | Resend. It mints a fresh token, invalidates the old link, and returns the new one once. |
 | Fixed dates in tests or fixtures | Every "must be in the future" rule refuses a shift in the past, so a hard-coded week passes until the clock reaches it | The service's `tests/conftest.py` has `week_of()` for this. Do not write a date a rule will read. |
 | A typecheck passing while a route is blank | `tsc` and `vite build` are both happy while a component throws on render | `npm run smoke`. It fails on console errors, uncaught exceptions and failed requests, which is what actually catches it. |
+| An assertion that a *previous run* already satisfies | Green, proving nothing. Bit three times here: a toast from the last action satisfying the next wait, a stale availability block carrying the same reason, and `.first()` resolving the seed's own pending swap instead of the one the test made | Assert the thing that changed, not something that merely resembles it — the date rather than the reason, the grid rather than the toast — and scope every `.first()` to the row the test created. |
+| Reading page state before the query settles | An idempotency guard sees an empty list, "helpfully" acts, and toggles off what was already there — passing and failing on alternate runs | `waitForLoadState('networkidle')` before deciding. A section heading is not evidence the section has loaded. |
 
 ---
 

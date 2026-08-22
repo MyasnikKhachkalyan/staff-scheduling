@@ -176,7 +176,8 @@ function SchedulePage() {
                         { action: 'clear-week', targetWeek: weekStart },
                         {
                           onSuccess: (result) => {
-                            toast({ title: `${pluralise(result.created, 'shift')} removed` })
+                            // `removed`, not `created` — a clear reports what it took away.
+                            toast({ title: `${pluralise(result.removed, 'shift')} removed` })
                             resolve()
                           },
                           onError: () => resolve(),

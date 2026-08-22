@@ -4,9 +4,8 @@ coverage
 *.local
 .DS_Store
 .vite
-.smoke
 
-# The mock backend's database. It is runtime state, rewritten on almost every action, and
-# the API reseeds it from vite/mock-api/seed.ts whenever it is missing — so the seed script
-# is the source of truth, not these files.
-mock-db
+# Headless route walk (`npm run smoke --shots`) and end-to-end runs. Videos, traces and
+# screenshots are evidence of a run, not source.
+.smoke
+.e2e/
