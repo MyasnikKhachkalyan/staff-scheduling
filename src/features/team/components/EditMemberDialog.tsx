@@ -2,7 +2,6 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { formatHours } from '@shared/shifts'
 import type { ID, Role, User } from '@shared/types'
 import { GraphQLError } from '@/lib/graphql'
-import { useSession } from '@/features/auth/api'
 import { useUpdateMember } from '../api'
 import {
   Alert,
@@ -17,7 +16,6 @@ import {
   DialogTrigger,
   Field,
   Input,
-  Switch,
   useToast,
 } from '@/ui'
 import { RolePicker } from './RolePicker'
@@ -34,7 +32,6 @@ export function EditMemberDialog({
   /** Shown so a manager lowering the cap can see what it would break. */
   currentWeekHours?: number
 }) {
-  const { user } = useSession()
   const { toast } = useToast()
   const update = useUpdateMember()
 
@@ -43,7 +40,6 @@ export function EditMemberDialog({
   const [roleIds, setRoleIds] = useState<ID[]>(member.roles.map((role) => role.id))
   const [primaryRoleId, setPrimaryRoleId] = useState<ID>(member.primaryRoleId)
   const [maxWeeklyHours, setMaxWeeklyHours] = useState(member.maxWeeklyHours)
-  const [active, setActive] = useState(member.status === 'active')
 
   const error = update.error instanceof GraphQLError ? update.error : undefined
   const capBelowScheduled =
@@ -58,7 +54,6 @@ export function EditMemberDialog({
         roleIds,
         primaryRoleId,
         maxWeeklyHours,
-        status: active ? 'active' : 'inactive',
       },
       {
         onSuccess: () => {
@@ -121,18 +116,6 @@ export function EditMemberDialog({
                 shifts stay put, but nothing new can be added until they drop below{' '}
                 {formatHours(maxWeeklyHours)}.
               </Alert>
-            )}
-
-            {member.id !== user.id && (
-              <div className="flex items-center justify-between rounded-lg border border-border p-3">
-                <div>
-                  <p className="text-sm font-medium text-fg">On the team</p>
-                  <p className="text-xs text-fg-muted">
-                    Turning this off frees their future shifts and hides them from pickers.
-                  </p>
-                </div>
-                <Switch checked={active} onCheckedChange={setActive} />
-              </div>
             )}
 
             {error && <p className="text-sm text-danger">{error.message}</p>}

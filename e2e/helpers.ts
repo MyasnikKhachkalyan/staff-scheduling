@@ -79,10 +79,18 @@ export async function clearWeek(page: Page, week: string): Promise<void> {
   await page.getByRole('button', { name: 'Clear the week' }).click()
 
   /*
-    Waiting on the grid rather than on a toast. Toasts linger, so clearing two weeks in a row
-    would find the first one's "N shifts removed" still on screen and carry on before the
-    second clear had happened — which is how a journey ends up assigning someone who is
-    already on shift.
+    The dialog first, and it matters. `ConfirmDialog` closes only once the mutation has
+    resolved, so this is what proves the clear actually happened — and until it closes, Radix
+    holds `aria-hidden` over the rest of the page, which makes every role query below match
+    nothing. Asserting the grid straight after the click therefore passed instantly against a
+    week that still had its shifts, and the next `goto` cancelled the request in flight.
+  */
+  await expect(page.getByRole('dialog')).toBeHidden({ timeout: 20_000 })
+
+  /*
+    Then the grid rather than the toast. Toasts linger, so clearing two weeks in a row would
+    find the first one's "N shifts removed" still on screen and carry on before the second
+    clear had happened.
   */
   await expect(page.getByRole('button', { name: /\d\d:\d\d–\d\d:\d\d/ })).toHaveCount(0, {
     timeout: 20_000,
@@ -202,7 +210,19 @@ export async function blockDay(page: Page, date: string, reason: string): Promis
     await page.getByRole('button', { name: 'Next month' }).click()
     await page.waitForTimeout(120)
   }
-  await cell.click()
+  /*
+    Waiting for the write to be answered, not just clicked. A reload aborts whatever is in
+    flight, so reloading straight after the tap cancelled the very request being waited on —
+    and retrying the reload only cancelled it again, which is why a retry loop sat there for
+    its whole timeout and still found nothing.
+  */
+  await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().includes('/graphql') && response.request().method() === 'POST',
+      { timeout: 20_000 },
+    ),
+    cell.click(),
+  ])
 
   /*
     Reloaded before asserting, and asserted on the *date* rather than the reason.

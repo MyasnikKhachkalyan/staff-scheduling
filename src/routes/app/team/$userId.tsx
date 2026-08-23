@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { CalendarOff, ChevronLeft, Pencil } from 'lucide-react'
+import { CalendarOff, ChevronLeft, Pencil, RotateCw, UserMinus } from 'lucide-react'
 import {
   addDays,
   WEEKDAY_LABELS,
@@ -13,6 +13,8 @@ import { formatHours, shiftHours } from '@shared/shifts'
 import { useSession } from '@/features/auth/api'
 import { memberQuery } from '@/features/team/api'
 import { EditMemberDialog } from '@/features/team/components/EditMemberDialog'
+import { ReactivateMemberDialog } from '@/features/team/components/ReactivateMemberDialog'
+import { RemoveMemberDialog } from '@/features/team/components/RemoveMemberDialog'
 import { Page, PageHeader, Section } from '@/layouts/PageHeader'
 import {
   Avatar,
@@ -33,7 +35,7 @@ export const Route = createFileRoute('/app/team/$userId')({ component: MemberPag
 
 function MemberPage() {
   const { userId } = Route.useParams()
-  const { org, roles, isManager } = useSession()
+  const { user, org, roles, isManager } = useSession()
   /*
     Eight weeks either side: the profile shows what they have worked as well as what is
     coming. Deliberately inside the service's 120-day ceiling on a schedule range — ask for
@@ -91,16 +93,41 @@ function MemberPage() {
         }
         actions={
           isManager && (
-            <EditMemberDialog
-              member={member}
-              roles={roles}
-              currentWeekHours={thisWeekHours}
-              trigger={
-                <Button icon={<Pencil />}>
-                  Edit
-                </Button>
-              }
-            />
+            <div className="flex flex-wrap gap-2">
+              <EditMemberDialog
+                member={member}
+                roles={roles}
+                currentWeekHours={thisWeekHours}
+                trigger={
+                  <Button icon={<Pencil />}>
+                    Edit
+                  </Button>
+                }
+              />
+              {member.status !== 'active' ? (
+                <ReactivateMemberDialog
+                  member={member}
+                  trigger={
+                    <Button variant="primary" icon={<RotateCw />}>
+                      Bring back
+                    </Button>
+                  }
+                />
+              ) : (
+                /* Not offered for yourself: removal revokes their sessions. */
+                member.id !== user.id && (
+                  <RemoveMemberDialog
+                    member={member}
+                    upcomingShifts={upcoming.length}
+                    trigger={
+                      <Button variant="danger" icon={<UserMinus />}>
+                        Remove
+                      </Button>
+                    }
+                  />
+                )
+              )}
+            </div>
           )
         }
       />

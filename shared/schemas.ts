@@ -37,12 +37,16 @@ export const updateOrgInput = z.object({
   defaultMaxWeeklyHours: hours.optional(),
 })
 
+/*
+  No `status`: whether someone is on the team is changed by `deactivateMember` /
+  `reactivateMember`, which release shifts and revoke sessions. Accepting it here made the
+  edit dialog's toggle look like it worked while the field was dropped on the way out.
+*/
 export const updateMemberInput = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   roleIds: z.array(id).min(1).optional(),
   primaryRoleId: id.optional(),
   maxWeeklyHours: hours.optional(),
-  status: z.enum(['active', 'inactive']).optional(),
 })
 
 export const createInviteInput = z.object({

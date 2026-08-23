@@ -77,16 +77,34 @@ test.describe('the seven journeys', () => {
       timeout: 20_000,
     })
 
+    /*
+      By address, not by name: the seed ships its own pending invite for a Harry Baptiste, so
+      filtering on the name matches that row in the invites table as well as this one.
+    */
     await page.goto('/app/team')
-    await expect(page.getByText('Harry Baptiste').first()).toBeVisible()
-    await recipient.close()
+    const row = page.getByRole('row').filter({ hasText: address })
+    await expect(row).toHaveCount(1)
 
     /*
-      Not tidied up afterwards, because there is nowhere in the UI to do it: `useRemoveMember`
-      exists in `features/team/api.ts` with no caller, so a manager cannot take anybody off
-      the team. Every run therefore leaves one more person in the shared demo venue —
-      `make seed` in the service resets it. See HANDOVER.md §5.
+      Taking them off again is the other half of the journey — a starter who joins and then
+      leaves — and it is also what stops the suite adding a person to the shared demo venue
+      on every run.
     */
+    await row.getByRole('button', { name: /remove harry baptiste/i }).click()
+    const confirm = page.getByRole('dialog')
+    await expect(confirm).toContainText(/signed out everywhere/i)
+    await confirm.getByRole('button', { name: /remove from team/i }).click()
+
+    // The active table is rows; people who have left are listed below it, not in it.
+    await expect(page.getByRole('heading', { name: /no longer on the team/i })).toBeVisible({
+      timeout: 20_000,
+    })
+    await expect(page.getByRole('row').filter({ hasText: address })).toHaveCount(0)
+
+    // Their session went with them: the same tab, still holding the cookie, is now anonymous.
+    await theirPage.goto('/app')
+    await expect(theirPage).toHaveURL(/\/login/, { timeout: 20_000 })
+    await recipient.close()
   })
 
   test('2 · the cap refuses the shift with its numbers, and raising it lets it through', async ({
@@ -169,9 +187,18 @@ test.describe('the seven journeys', () => {
     // accepting the wrong one would pass while proving nothing.
     await signIn(page, 'chloe')
     await page.goto('/app/requests')
-    await cardFor(page, offered, /accept the swap/i)
-      .getByRole('button', { name: 'Accept the swap' })
-      .click()
+    const pending = cardFor(page, offered, /accept the swap/i)
+    await pending.getByRole('button', { name: 'Accept the swap' }).click()
+
+    /*
+      The request has to leave the queue before signing in as somebody else. `signIn` goes
+      straight to /login, and that navigation aborts the accept if it is still in flight —
+      the swap then silently never happened and the assertions below failed on a schedule
+      that was still correct for the trade nobody made.
+    */
+    await expect(pending.getByRole('button', { name: 'Accept the swap' })).toBeHidden({
+      timeout: 20_000,
+    })
 
     await signIn(page, 'priya')
     const coverageAfter = [await coverageOf(page, offered), await coverageOf(page, wanted)]

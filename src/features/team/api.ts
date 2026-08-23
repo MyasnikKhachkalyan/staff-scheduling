@@ -154,6 +154,12 @@ export function useUpdateMember() {
   })
 }
 
+/*
+  Taking someone off the team is not a status column: the service releases their future
+  shifts, expires pending swaps, withdraws open cover requests and revokes their sessions,
+  which is why it is its own mutation rather than a field on `updateMember`. It reports how
+  many shifts came free so the manager knows what is now uncovered.
+*/
 export function useRemoveMember() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -174,6 +180,21 @@ export function useRemoveMember() {
         data.deactivateMember,
         'DeactivatedMember',
       )
+    },
+    onSuccess: () => invalidateRoster(queryClient),
+  })
+}
+
+/** The shifts released on the way out are not restored — those days were re-covered. */
+export function useReactivateMember() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (userId: ID) => {
+      const data = await request<{ reactivateMember: unknown }>(
+        gql`mutation Restore($id: UUID!) { reactivateMember(userId: $id) { ${MEMBER_RESULT} } }`,
+        { id: userId },
+      )
+      return unwrap<User>(data.reactivateMember, 'Member')
     },
     onSuccess: () => invalidateRoster(queryClient),
   })

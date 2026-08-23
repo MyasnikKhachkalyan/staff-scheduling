@@ -1,15 +1,17 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { MailPlus, MoreHorizontal, RotateCw, Trash2, UserPlus } from 'lucide-react'
+import { MailPlus, MoreHorizontal, Pencil, RotateCw, Trash2, UserPlus, UserMinus } from 'lucide-react'
 import { useState } from 'react'
 import { startOfWeekKey, todayKey, weekDateKeys } from '@shared/dates'
-import type { ID } from '@shared/types'
+import type { ID, Role, User } from '@shared/types'
 import { formatRelativeTime } from '@/lib/format'
 import { useSession } from '@/features/auth/api'
 import { scheduleQuery } from '@/features/schedule/api'
 import { invitesQuery, membersQuery, useResendInvite, useRevokeInvite } from '@/features/team/api'
 import { EditMemberDialog } from '@/features/team/components/EditMemberDialog'
 import { InviteDialog } from '@/features/team/components/InviteDialog'
+import { ReactivateMemberDialog } from '@/features/team/components/ReactivateMemberDialog'
+import { RemoveMemberDialog } from '@/features/team/components/RemoveMemberDialog'
 import { Page, PageHeader, Section } from '@/layouts/PageHeader'
 import {
   Avatar,
@@ -95,7 +97,7 @@ function TeamPage() {
               <Th>Person</Th>
               <Th>Roles</Th>
               <Th className="w-48">This week</Th>
-              {isManager && <Th className="w-10" />}
+              {isManager && <Th className="w-20" />}
             </tr>
           </thead>
           <tbody>
@@ -134,15 +136,10 @@ function TeamPage() {
                 </Td>
                 {isManager && (
                   <Td>
-                    <EditMemberDialog
+                    <MemberActions
                       member={member}
                       roles={roles}
                       currentWeekHours={hours.get(member.id) ?? 0}
-                      trigger={
-                        <IconButton label={`Edit ${member.name}`} variant="ghost" size="icon-sm">
-                          <MoreHorizontal />
-                        </IconButton>
-                      }
                     />
                   </Td>
                 )}
@@ -221,12 +218,11 @@ function TeamPage() {
                 <Avatar name={member.name} id={member.id} size="sm" className="opacity-60" />
                 <span className="flex-1 text-sm text-fg-muted">{member.name}</span>
                 {isManager && (
-                  <EditMemberDialog
+                  <ReactivateMemberDialog
                     member={member}
-                    roles={roles}
                     trigger={
-                      <Button variant="ghost" size="sm">
-                        Reactivate
+                      <Button variant="ghost" size="sm" icon={<RotateCw />}>
+                        Bring back
                       </Button>
                     }
                   />
@@ -237,6 +233,53 @@ function TeamPage() {
         </Section>
       )}
     </Page>
+  )
+}
+
+/*
+  Two buttons rather than a "more" menu: there are only ever two things to do to somebody,
+  and a menu would also mean nesting a dialog inside one — Radix unmounts menu content on
+  select, which takes the dialog with it.
+*/
+function MemberActions({
+  member,
+  roles,
+  currentWeekHours,
+}: {
+  member: User
+  roles: Role[]
+  currentWeekHours: number
+}) {
+  const { user } = useSession()
+
+  return (
+    <div className="flex justify-end gap-0.5">
+      <EditMemberDialog
+        member={member}
+        roles={roles}
+        currentWeekHours={currentWeekHours}
+        trigger={
+          <IconButton label={`Edit ${member.name}`} variant="ghost" size="icon-sm">
+            <Pencil />
+          </IconButton>
+        }
+      />
+      {/* Not offered for yourself: removal revokes their sessions, so it would sign you out. */}
+      {member.id !== user.id && (
+        <RemoveMemberDialog
+          member={member}
+          trigger={
+            <IconButton
+              label={`Remove ${member.name} from the team`}
+              variant="danger-ghost"
+              size="icon-sm"
+            >
+              <UserMinus />
+            </IconButton>
+          }
+        />
+      )}
+    </div>
   )
 }
 

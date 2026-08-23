@@ -145,9 +145,8 @@ Two things make them repeatable against a shared demo venue rather than a fresh 
 - **Anything a journey depends on is set up at the start of it**, never assumed — caps are
   set rather than inherited, and weeks are cleared before use.
 
-They need the service up and seeded. Journey 1 invites a real person each run and there is no
-way to remove somebody in the UI, so members accumulate; `make seed` in the service resets
-the venue.
+They need the service up and seeded. Journey 1 invites a real person and then takes them off
+again, so the suite leaves the demo venue as it found it.
 
 ## Known limits
 

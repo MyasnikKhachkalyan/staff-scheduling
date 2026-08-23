@@ -145,12 +145,6 @@ including one real-WebSocket test. Wiring them up is contained:
 `viewer.sessions` is already fetched by `sessionQuery` — id, client, user agent, last seen,
 and which one is current. `useRevokeOtherSessions` exists and is unused. This is close to free.
 
-### ⬜ No way to remove somebody from the team
-`useRemoveMember` and `useReactivateMember` exist in `features/team/api.ts` with no caller, and
-never had one — this predates the migration. The service supports it fully, with the
-last-manager guard, releasing future shifts and expiring pending swaps. Until a screen calls
-it, `npm run e2e` leaves one extra member per run and the only way to tidy up is `make seed`.
-
 ---
 
 ## 6. Traps that already bit
@@ -160,12 +154,15 @@ it, `npm run e2e` leaves one extra member per run and the only way to tidy up is
 | A `Secure` cookie over `http://` from a client library | Sign-in appears to work and every later request is anonymous. Browsers exempt `localhost`; httpx and friends do not | Copy the cookie onto an explicit header, as `test_live_socket.py` does in the service repo. In the browser this is a non-issue. |
 | Assuming `Assignment.unavailability === null` means "available" | It means **not computed**. Only `schedule` and `scheduleChanged` populate it, because only they hold the availability snapshot | Read it only off a `ScheduleDay`. The field description in the SDL says so. |
 | `SwapRequest.message` | Does not exist — the field is `note`. A union member cannot share a field name with `MutationError.message`, or the whole query is rejected | Use `note`. |
+| Treating "on the team" as a field you can PATCH | The edit dialog had an On-the-team switch wired into `updateMember`, which has no `status` argument — the field was dropped on the way out and the toggle silently did nothing | Removal is `deactivateMember`: it releases future shifts, expires swaps, withdraws cover requests and revokes sessions. `updateMemberInput` no longer accepts `status`, so this cannot be rebuilt by accident. |
 | Reaching for `computeCoverage` when a screen needs "what if" | It is deleted, and re-adding it re-creates the drift this migration removed | Do arithmetic on the coverage the server already computed — see the release preview in `CoverResolveDialog.tsx`, which subtracts one person rather than re-resolving which staffing rule applies. |
 | Expecting to copy an existing invite link | Impossible by design: only the token's hash is stored, so nobody — including the team screen — can recover one | Resend. It mints a fresh token, invalidates the old link, and returns the new one once. |
 | Fixed dates in tests or fixtures | Every "must be in the future" rule refuses a shift in the past, so a hard-coded week passes until the clock reaches it | The service's `tests/conftest.py` has `week_of()` for this. Do not write a date a rule will read. |
 | A typecheck passing while a route is blank | `tsc` and `vite build` are both happy while a component throws on render | `npm run smoke`. It fails on console errors, uncaught exceptions and failed requests, which is what actually catches it. |
 | An assertion that a *previous run* already satisfies | Green, proving nothing. Bit three times here: a toast from the last action satisfying the next wait, a stale availability block carrying the same reason, and `.first()` resolving the seed's own pending swap instead of the one the test made | Assert the thing that changed, not something that merely resembles it — the date rather than the reason, the grid rather than the toast — and scope every `.first()` to the row the test created. |
 | Reading page state before the query settles | An idempotency guard sees an empty list, "helpfully" acts, and toggles off what was already there — passing and failing on alternate runs | `waitForLoadState('networkidle')` before deciding. A section heading is not evidence the section has loaded. |
+| Navigating away from a write still in flight | `goto`, `reload` and `signIn` all abort pending requests, so the mutation silently never happens and the next step tests a state nobody created. This is what made the journeys look flaky: a clear that did not clear, a block that never saved, a swap nobody accepted | Wait for the write to be acknowledged first — the dialog closing (`ConfirmDialog` closes only after the mutation resolves), the action leaving the queue, or `page.waitForResponse` on the POST. Retrying the reload makes it *worse*: each retry cancels the request it is waiting for. |
+| Asserting `toHaveCount(0)` while a modal is open | Radix marks the rest of the page `aria-hidden`, so every `getByRole` query matches nothing and the assertion passes instantly against a page that never changed | Wait for the dialog to be hidden before asserting anything about what is behind it. `toBeVisible` is safe here — it can only pass by finding the thing — but any "is not there" assertion can pass for the wrong reason. |
 
 ---
 
